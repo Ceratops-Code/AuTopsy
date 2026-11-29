@@ -203,6 +203,7 @@ class InstallerBuildTests(unittest.TestCase):
             inputs = json.dumps({"deliverables.packages.windows-installer": [str(installer), str(manifest)]})
             with (mock.patch.object(builder.sys, "argv", ["delivery", "--install-accepted", "--accepted-artifacts", inputs]),
                   mock.patch.object(builder.sys, "platform", "win32"), mock.patch("builtins.print"),
+                  mock.patch.object(builder.shutil, "which", return_value=None),
                   mock.patch.object(builder.subprocess, "run", return_value=mock.Mock(returncode=0)) as install):
                 builder.main()
                 self.assertEqual(install.call_args.args[0][0], str(installer))
