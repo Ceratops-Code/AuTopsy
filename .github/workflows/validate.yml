@@ -17,7 +17,7 @@ jobs:
   validate-repository:
     if: ${{ !(github.event_name == 'pull_request') || !contains(fromJSON('["dependabot","dependabot[bot]","renovate","renovate[bot]"]'), github.event.pull_request.user.login) }}
     timeout-minutes: 90
-    name: AuTopsy checks (${{ matrix.os }})
+    name: validate-repository (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
