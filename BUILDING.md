@@ -633,8 +633,9 @@ child command details on stderr before scratch is removed.
 
 GitHub's `Validate` workflow builds on `windows-2022` when manually
 dispatched with **Build the unsigned Windows installer after the checks**
-enabled (the default), or when a pull request has the `build-windows-installer` label.
-Disable that input for a checks-only manual run, for example
+enabled (the default). Pull requests run the repository's two platform health checks.
+Disable that input to run the checks and tests without building an installer.
+For example, run
 `gh workflow run validate.yml --ref release/local -f build_installer=false`.
 Its repository checks precede the installer job. The builder runs its native
 project-compatibility case before packaging, against pinned portable Audacity
