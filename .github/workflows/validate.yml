@@ -92,7 +92,7 @@ jobs:
     name: Windows x64 installer (unsigned)
     if: github.event_name == 'workflow_dispatch' && inputs.build_installer
     needs: validate-repository
-    runs-on: windows-2022
+    runs-on: windows-2025
     timeout-minutes: 360
     steps:
       - name: Check out repository
