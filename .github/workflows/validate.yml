@@ -46,7 +46,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@2028fbc5c25fe9cf00d9f06a71cc4710d4507903 # v6.0.0
         with:
-          node-version: "24"
+          node-version: "26"
       - name: Install npm validation dependencies
         run: npm --prefix scripts ci
       - name: Prepare locked Python tools
@@ -66,7 +66,7 @@ jobs:
         run: uv run --project scripts --locked python scripts/run-actionlint.py
       - name: Prepare Windows C++ tools
         if: github.event_name == 'workflow_dispatch' && runner.os == 'Windows'
-        uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1
+        uses: TheMrMilchmann/setup-msvc-dev@b01428496a7be6ea8716337c299ffccc9fadc0c8 # v4.1.1
         with:
           arch: x64
       - name: Run affected repository tests
