@@ -16,6 +16,7 @@ It handles initialization and termination by subclassing wxApp.
 *//*******************************************************************/
 #include "AudacityApp.h"
 #include <cstdio>
+#include <cstring>
 
 #if 0
 // This may be used to debug memory leaks.
@@ -902,13 +903,18 @@ int main(int argc, char *argv[])
 
 #elif defined(__WXGTK__) && defined(NDEBUG)
 
-// Specially define main() for Linux debug
+// Linux release builds discard GUI diagnostic output.
 
 IMPLEMENT_APP_NO_MAIN(AudacityApp)
 IMPLEMENT_WX_THEME_SUPPORT
 
 int main(int argc, char *argv[])
 {
+   // Report the version before redirecting stdout or starting the GUI.
+   if (argc == 2 && (std::strcmp(argv[1], "--version") == 0 || std::strcmp(argv[1], "-v") == 0)) {
+      std::printf("AuTopsy v%ls\n", AUDACITY_VERSION_STRING);
+      return 0;
+   }
    CommandLineArgs::argc = argc;
    CommandLineArgs::argv = argv;
 
@@ -927,7 +933,7 @@ int main(int argc, char *argv[])
 
 #elif defined(__WXGTK__)
 
-// Linux release build
+// Linux debug build
 
 wxIMPLEMENT_WX_THEME_SUPPORT
 int main(int argc, char *argv[])
@@ -1470,15 +1476,6 @@ void AudacityApp::OnInit0()
 // main frame
 bool AudacityApp::OnInit()
 {
-#ifdef __WXGTK__
-   // Report the installed version before opening preferences or joining an
-   // existing editor instance. This also works with stdout redirected.
-   if (argc == 2 && (argv[1] == "--version" || argv[1] == "-v")) {
-      const auto version = wxString(AUDACITY_VERSION_STRING).ToUTF8();
-      std::printf("AuTopsy v%s\n", version.data());
-      std::exit(0);
-   }
-#endif
    RegisterBuiltinEffects();
 
    // JKC: ANSWER-ME: Who actually added the event loop guarantor?

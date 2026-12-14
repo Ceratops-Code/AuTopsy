@@ -708,6 +708,11 @@ def build_ubuntu_installer(source: Path, build: Path, version: str, artifact_dir
     # compiler error. A nonzero result still blocks packaging.
     run_command(["cmake", "--build", str(build), "--parallel", "2", "--", "-k", "0"], source, diagnostics,
                 operation="Ubuntu editor build")
+    executable = build / "Release/bin/autopsy-editor"
+    version_output = run_command([str(executable), "--version"], source, diagnostics,
+                                 operation="Reading the compiled Ubuntu editor version").strip()
+    if not re.fullmatch(r"AuTopsy v[0-9]+\.[0-9]+\.[0-9]+[^\r\n]*", version_output):
+        raise RuntimeError(f"The compiled Ubuntu editor reported an invalid version: {version_output!r}")
     run_command(["cpack", "--config", str(build / "CPackConfig.cmake"), "-B", str(package)],
                 source, diagnostics, operation="Ubuntu installer packaging")
     if not pending.is_file() or pending.stat().st_size == 0:
