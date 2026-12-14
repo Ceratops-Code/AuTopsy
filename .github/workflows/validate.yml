@@ -98,7 +98,8 @@ jobs:
     name: Windows x64 installer (unsigned)
     if: (github.event_name == 'workflow_dispatch' && inputs.build_installer) || (github.event_name == 'pull_request' && github.base_ref == 'main')
     needs: validate-repository
-    runs-on: windows-2025
+    # The installer pins the Visual Studio 2022 CMake generator.
+    runs-on: windows-2022
     timeout-minutes: 360
     steps:
       - name: Check out repository
@@ -111,6 +112,18 @@ jobs:
         uses: TheMrMilchmann/setup-msvc-dev@b01428496a7be6ea8716337c299ffccc9fadc0c8 # v4.1.1
         with:
           arch: x64
+      - name: Start Windows audio services
+        shell: pwsh
+        run: |
+          foreach ($name in @('AudioEndpointBuilder', 'Audiosrv')) {
+            $service = Get-Service -Name $name -ErrorAction Stop
+            if ($service.StartType -eq 'Disabled') {
+              Set-Service -Name $name -StartupType Manual -ErrorAction Stop
+            }
+            Start-Service -Name $name -ErrorAction Stop
+          }
+          Get-PnpDevice -Class AudioEndpoint -ErrorAction SilentlyContinue |
+            Format-Table Status, Present, FriendlyName
       - name: Prepare Inno Setup
         shell: pwsh
         run: |
