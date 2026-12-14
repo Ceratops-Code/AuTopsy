@@ -134,7 +134,8 @@ def check_video_recording(client, root, ffmpeg, ffprobe):
             import pyatspi
 
             output = Path(sys.argv[2])
-            steps = ["Cancel"] if sys.argv[1] == "cancel" else ["Entire Screen", "monitor", "Share", "Stop and Add"]
+            # GNOME selects the sole virtual monitor when the screen tab opens.
+            steps = ["Cancel"] if sys.argv[1] == "cancel" else ["Entire Screen", "Share", "Stop and Add"]
             for title in steps:
                 deadline = time.monotonic() + 25
                 observed = []
@@ -155,9 +156,7 @@ def check_video_recording(client, root, ffmpeg, ffprobe):
                         controls.extend(child for child in node if child is not None)
                         role = node.getRoleName()
                         observed.append((role, node.name))
-                        expected = (node.name == title if title != "monitor" else
-                                    role == "toggle button" and node.name not in ("Windows", "Entire Screen"))
-                        if not expected or not state.contains(pyatspi.STATE_SENSITIVE):
+                        if node.name != title or not state.contains(pyatspi.STATE_SENSITIVE):
                             continue
                         try:
                             action = node.queryAction()
