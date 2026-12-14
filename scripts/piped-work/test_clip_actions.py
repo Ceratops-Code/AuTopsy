@@ -629,7 +629,14 @@ def check_video_clip_export(client, root, ffmpeg, ffprobe):
             if errors:
                 raise errors[0]
             if commit:
-                wait_for_native_state(lambda: output.is_file(), "video clip export committed")
+                # The settings dialog closes before the exporter writes and
+                # atomically publishes the requested movie.
+                try:
+                    wait_for_native_state(lambda: output.is_file(), f"video clip export committed to {output.name}",
+                                          timeout=30)
+                except AssertionError as error:
+                    movies = sorted(path.name for path in root.glob("*.mp4"))
+                    raise AssertionError(f"{error}\nMovies in the test project folder: {movies}") from error
             else:
                 assert not output.exists()
 
