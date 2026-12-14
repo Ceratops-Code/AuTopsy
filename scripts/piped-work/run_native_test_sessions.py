@@ -156,6 +156,11 @@ def native_test_inputs(args, executable, module, display, case_api):
     if args.case in RECORDING_CASES:
         from test_clip_actions import require_recording_device
         inputs["execution_scope"]["recording_device"] = require_recording_device()
+    if args.case == "video-speed":
+        hosted_windows = (sys.platform == "win32" and os.environ.get("GITHUB_ACTIONS") == "true"
+                          and os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted")
+        no_playback_device = hosted_windows and ctypes.WinDLL("winmm").waveOutGetNumDevs() == 0
+        inputs["execution_scope"]["playback_clock"] = "no-playback-device" if no_playback_device else "required"
     if args.case == "video-encoder-boundaries" and executable.suffix.casefold() == ".exe":
         from test_video_export_timing import video_hardware_scope
         inputs["execution_scope"]["video_hardware"] = video_hardware_scope()
@@ -835,6 +840,10 @@ def execute_case(args, root, executable, module, display, kernel, pipe, case_api
             (root / "_display.json").write_text(
                 json.dumps({"display": display, "startup_windows": startup_windows}, indent=2)
             )
+            # Bind the worker to the same playback coverage this case's receipt records.
+            if args.case == "video-speed":
+                environment = {**environment,
+                               "AUTOPSY_TEST_PLAYBACK_CLOCK": identities["execution_scope"]["playback_clock"]}
             worker_command = [
                 sys.executable,
                 str(Path(case_api.__file__)),

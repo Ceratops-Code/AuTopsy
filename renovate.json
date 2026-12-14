@@ -2,6 +2,7 @@
   "forkProcessing": "enabled",
   "includePaths": [
     ".github/workflows/validate.yml",
+    "conan/conanfile.py",
     "scripts/package.json",
     "scripts/package-lock.json",
     "scripts/pyproject.toml",

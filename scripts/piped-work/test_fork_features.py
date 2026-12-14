@@ -1098,7 +1098,8 @@ def worker(args, root):
     elif args.case == "video-clip-mute":
         check_video_clip_mute(client, root, args.ffmpeg, args.ffprobe)
     elif args.case in ("video-speed", "video-speed-storage"):
-        check_video_speed(client, root, args.ffmpeg, args.ffprobe, storage_only=args.case == "video-speed-storage")
+        check_video_speed(client, root, args.ffmpeg, args.ffprobe, storage_only=args.case == "video-speed-storage",
+                          playback_clock_required=os.environ.get("AUTOPSY_TEST_PLAYBACK_CLOCK") != "no-playback-device")
     elif args.case in ("video-clip-edits", "video-linked-clip-edits", "video-clip-storage", "video-parent-links"):
         check_video_clip_structure(client, root, args.case == "video-linked-clip-edits", storage_only=args.case == "video-clip-storage", parent_links_only=args.case == "video-parent-links")
     elif args.case == "media":

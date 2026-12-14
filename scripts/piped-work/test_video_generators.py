@@ -155,6 +155,7 @@ def check_video_generator(client, root, ffmpeg, ffprobe, case):
         assert client.data("GetVideoClips")["clips"] == after
         assert read_audio_project_state(client.data) == audio
     client.send("SelectTime: Start=0.25 End=0.25")
+    client.send("ShowVideoPreview")
     ready_video_preview(client)
     expect_preview_crop_pixels(client, root, ffmpeg, {"green" if case == "video-reverse" else "blue" if case == "video-freeze" else "red"})
     save_reopen(client, root / f"_{case}.aup3")
