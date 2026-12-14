@@ -1051,14 +1051,20 @@ bool ImportVideo(const CommandContext &context, const wxString &path, double pro
    if (preview.frame && !preview.frame->IsBeingDeleted()) candidate->AdoptQuality(*preview.frame);
    bool committed{};
    try {
-       if (!candidate->Load(path)) return false;
+       ClipActions::MediaDialogCommandGuard commands;
+       const auto picture = VideoExport::ReadVideoSourcePicture(path, &ProjectWindow::Get(project));
+       if (!picture || !candidate->Load(path)) return false;
+       const auto mediaDuration = candidate->GetVideoDuration();
+       const auto pictureEnd = std::min(picture->end.value_or(mediaDuration), mediaDuration);
        auto timeline = VideoTimeline::CreateVideoTimeline(Utf8(path),
-          candidate->GetVideoDuration(), candidate->GetVideoFrameRate(),
+          mediaDuration, candidate->GetVideoFrameRate(),
           candidate->GetVideoSourceWidth(), candidate->GetVideoSourceHeight());
-       if (!std::isfinite(projectStart) || projectStart < 0 ||
-           projectStart + candidate->GetVideoDuration() > 100000000)
+       if (!std::isfinite(projectStart) || projectStart < 0 || projectStart + pictureEnd > 100000000)
           throw std::runtime_error("The recording has no usable project position.");
-       for (auto &clip : timeline.clips) clip.start += projectStart;
+       for (auto &clip : timeline.clips) {
+          clip.start += projectStart;
+          clip.duration = pictureEnd;
+       }
        const auto hasAudio = candidate->HasAudio();
        auto pictureTrack = VideoTimeline::CreateProjectVideoTrack(project, nullptr, false, false,
           std::move(timeline),wxFileName(path).GetName() + _(" Video"));

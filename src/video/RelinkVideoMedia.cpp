@@ -126,9 +126,9 @@ public:
          if (!wxFileExists(mFileName)) throw std::runtime_error("The replacement video is unavailable.");
          auto source = previous;
          if (image) {
-            const auto size = VideoExport::ReadVideoSourcePictureSize(mFileName, &ProjectWindow::Get(project));
+            const auto size = VideoExport::ReadVideoSourcePicture(mFileName, &ProjectWindow::Get(project));
             if (!size) throw std::runtime_error("Relinking was cancelled.");
-            source.path = Utf8(mFileName); source.width = size->first; source.height = size->second;
+            source.path = Utf8(mFileName); source.width = size->width; source.height = size->height;
          }
          else source = InspectReplacement(mFileName, &ProjectWindow::Get(project));
          struct Change { AuTopsyVideoTrack *track; VideoTimeline::Timeline old, replacement; };

@@ -184,9 +184,9 @@ void AddCaptionBatch(AudacityProject &project, AuTopsyVideoTrack *parent, const 
       if (!picture) picture = &parent->Timeline().clips.front();
       auto source = VideoTimeline::SourceFor(parent->Timeline(), *picture);
       if (source.width < 2 || source.height < 2) {
-         const auto size = VideoExport::ReadVideoSourcePictureSize(wxString::FromUTF8(source.path), &ProjectWindow::Get(project));
+         const auto size = VideoExport::ReadVideoSourcePicture(wxString::FromUTF8(source.path), &ProjectWindow::Get(project));
          if (!size) throw VideoPreview::PreviewPreparationCancelled{};
-         source.width = size->first; source.height = size->second;
+         source.width = size->width; source.height = size->height;
       }
       const auto canvas = VideoExport::CalculateVideoExportCanvas(source.width, source.height, picture->crop);
       const auto raster = VideoEditing::CalculateVideoTextRasterSize(box, canvas.first, canvas.second);

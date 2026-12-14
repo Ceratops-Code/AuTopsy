@@ -117,6 +117,7 @@ def check_low_rate_export(client, root, ffmpeg, ffprobe):
     client.send("RemoveTracks")
     client.file("ImportVideo", source)
     clip = client.data("GetVideoClips")["clips"][0]
+    assert abs(clip["duration"] - 6) < 0.001, clip
     client.send(f'SetVideoClipCrop: Track=0 Id="{clip["id"]}" Top=0.2')
     assert ready_video_preview(client)["ready"], "Timelapse preview did not become ready."
     output = root / "_timelapse-export.mp4"
@@ -150,7 +151,7 @@ def check_variable_frame_rate_export(client, root, ffmpeg, ffprobe):
     frames = json.loads(run_process([ffprobe, "-v", "error", "-select_streams", "v:0",
         "-show_frames", "-show_entries", "frame=best_effort_timestamp_time", "-of", "json", str(source)]))["frames"]
     points = [float(frame["best_effort_timestamp_time"]) for frame in frames]
-    deltas = [right - left for left, right in zip(points, points[1:])]
+    deltas = [right - left for left, right in zip(points, points[1:], strict=False)]
     assert min(deltas) < 0.03 and max(deltas) > 0.06, "Fixture must contain genuinely uneven frame timestamps."
     client.file("ImportVideo", source)
     client.send('UnlinkMediaClips: Clips="0:0"')
@@ -223,6 +224,7 @@ def check_video_encoder_boundaries(client, root, ffmpeg, ffprobe):
     """
     import subprocess
     import threading
+
     from test_video_transport import read_owned_native_windows
 
     def export(settings, *, success):

@@ -1200,19 +1200,30 @@ bool EncodeVideoExport(const std::vector<fs::path> &inputs, const std::vector<bo
    }
 }
 
-std::optional<std::pair<int, int>> ReadExportPictureSize(const fs::path &source, wxWindow *parent)
+std::optional<VideoSourcePicture> ReadExportPicture(const fs::path &source, wxWindow *parent)
 {
-   wxProgressDialog dialog{_("Reading Video"), _("Reading original picture dimensions..."),
+   wxProgressDialog dialog{_("Reading Video"), _("Reading the original picture..."),
       100, parent, wxPD_APP_MODAL | wxPD_CAN_ABORT | wxPD_AUTO_HIDE | wxPD_ELAPSED_TIME};
    VideoProbeProgress progress{dialog};
    const auto input = OpenVideoExportDecoder(source, AVMEDIA_TYPE_VIDEO, false, progress);
    if (progress.cancelled) return {};
-   return ReadVideoStreamDisplaySize(*input.stream);
+   const auto &stream = *input.stream;
+   const auto [width, height] = ReadVideoStreamDisplaySize(stream);
+   VideoSourcePicture result{width, height, {}};
+   if (stream.duration > 0) {
+      const auto tick = av_q2d(stream.time_base);
+      double end = stream.duration * tick;
+      // Keep a delayed picture on the same presentation clock as its audio.
+      if (stream.start_time != AV_NOPTS_VALUE && input.format->start_time != AV_NOPTS_VALUE)
+         end += stream.start_time * tick - input.format->start_time / double(AV_TIME_BASE);
+      if (std::isfinite(end) && end > 0) result.end = end;
+   }
+   return result;
 }
 } // namespace
 
-std::optional<std::pair<int, int>> ReadVideoSourcePictureSize(const wxString &source, wxWindow *parent)
-{ return ReadExportPictureSize(fs::absolute(fs::u8path(Utf8(source))), parent); }
+std::optional<VideoSourcePicture> ReadVideoSourcePicture(const wxString &source, wxWindow *parent)
+{ return ReadExportPicture(fs::absolute(fs::u8path(Utf8(source))), parent); }
 
 // Called when the project attachments start, and before every export.
 void CleanAbandonedWorkspace()
@@ -1377,8 +1388,9 @@ bool ExportMix(AudacityProject &project, const VideoTimeline::Timeline &inputTim
          const auto first = std::find_if(spans.begin(), spans.end(),
             [](const auto &span) { return span.clipId != 0; });
          const auto input = first == spans.end() ? size_t{} : clipInputs.at(first->clipId);
-         pictureSize = ReadExportPictureSize(inputs.at(input), parent);
-         if (pictureSize) {
+         const auto picture = ReadExportPicture(inputs.at(input), parent);
+         if (picture) {
+            pictureSize.emplace(picture->width, picture->height);
             const auto crop = first == spans.end() ? VideoEditing::VideoFrameCrop{} : first->crop;
             pictureSize = CalculateVideoExportCanvas(pictureSize->first, pictureSize->second, crop);
             if (first != spans.end()) { autoCanvasInput = input; autoCanvasCrop = crop; }

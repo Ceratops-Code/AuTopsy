@@ -532,10 +532,10 @@ public:
                std::string(mText.ToUTF8()), width, height), _("Title Card"));
          }
          else {
-            const auto size = VideoExport::ReadVideoSourcePictureSize(mFilename, &ProjectWindow::Get(context.project));
+            const auto size = VideoExport::ReadVideoSourcePicture(mFilename, &ProjectWindow::Get(context.project));
             if (!size) return false;
             VideoEditing::AddProjectVideoPicture(context.project, VideoTimeline::MakeStillVideoClip(1, at, mSeconds,
-               std::string(mFilename.ToUTF8()), size->first, size->second), wxFileName(mFilename).GetName());
+               std::string(mFilename.ToUTF8()), size->width, size->height), wxFileName(mFilename).GetName());
          }
          RefreshPreviewLater(context.project); return true;
       }
