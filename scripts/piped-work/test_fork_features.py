@@ -1115,37 +1115,39 @@ def worker(args, root):
         assert client.data("GetInfo: Type=Tracks Format=JSON"), (
             "The original soundtrack was not imported."
         )
-        client.send("SelectAll")
-        client.send("SetTrackAudio: Mute=1")
-        client.send("SelectTime: Start=2 End=14")
-        # Batch Play waits for the selection to finish. The normal Space action
-        # starts immediately, allowing performance samples during playback.
-        client.send("DefaultPlayStop")
-        samples = []
-        try:
-            time.sleep(7)
-        finally:
-            client.send("Stop")
-        report = client.data("GetVideoPreviewInfo")
-        samples = report["samples"]
-        assert len(samples) >= 30, report
-        samples = [
-            sample
-            for sample in samples
-            if sample["audioPosition"] > samples[0]["audioPosition"] + 1
-        ]
-        (root / "_playback.json").write_text(json.dumps(samples, indent=2))
-        assert all(not sample["paused"] for sample in samples), samples
-        assert (
-            max(abs(sample["audioPosition"] - sample["position"]) for sample in samples)
-            < 0.2
-        ), samples
-        assert samples[-1]["position"] - samples[0]["position"] > 4, samples
-        assert samples[-1]["droppedFrames"] - samples[0]["droppedFrames"] <= 2, samples
-        assert (
-            samples[-1]["decoderDroppedFrames"] - samples[0]["decoderDroppedFrames"]
-            <= 2
-        ), samples
+        if os.environ.get("AUTOPSY_TEST_PLAYBACK_CLOCK") == "no-playback-device":
+            print("Live preview playback measurements unavailable: this hosted Windows runner has no playback device.", flush=True)
+        else:
+            client.send("SelectAll")
+            client.send("SetTrackAudio: Mute=1")
+            client.send("SelectTime: Start=2 End=14")
+            # Batch Play waits for the selection to finish. The normal Space action
+            # starts immediately, allowing performance samples during playback.
+            client.send("DefaultPlayStop")
+            try:
+                time.sleep(7)
+            finally:
+                client.send("Stop")
+            report = client.data("GetVideoPreviewInfo")
+            samples = report["samples"]
+            assert len(samples) >= 30, report
+            samples = [
+                sample
+                for sample in samples
+                if sample["audioPosition"] > samples[0]["audioPosition"] + 1
+            ]
+            (root / "_playback.json").write_text(json.dumps(samples, indent=2))
+            assert all(not sample["paused"] for sample in samples), samples
+            assert (
+                max(abs(sample["audioPosition"] - sample["position"]) for sample in samples)
+                < 0.2
+            ), samples
+            assert samples[-1]["position"] - samples[0]["position"] > 4, samples
+            assert samples[-1]["droppedFrames"] - samples[0]["droppedFrames"] <= 2, samples
+            assert (
+                samples[-1]["decoderDroppedFrames"] - samples[0]["decoderDroppedFrames"]
+                <= 2
+            ), samples
         save_reopen(client, root / "preview.aup3")
         assert ready_video_preview(client)["lightweight"]
         client.send("Save")
