@@ -79,6 +79,8 @@ GROUPS = (
     CheckGroup("product-branding-core", (
         "libraries/lib-strings/ApplyProductBranding.*", "libraries/lib-strings/tests/TestProductBranding.cpp"),
         "product-branding-core-test"),
+    CheckGroup("fork-installer-download", ("scripts/build/build_video_installer.py",
+        "scripts/build/windows/test_build_video_installer.py")),
     CheckGroup("fork-installer-build", ("scripts/build/build_video_installer.py", "scripts/build/windows/*.py", "win/Inno_Setup_Wizard/*"),
         host_platform="win32"),
     CheckGroup("fork-display-policy", (

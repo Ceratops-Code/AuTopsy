@@ -94,7 +94,7 @@ jobs:
 
   build-windows-installer:
     name: Windows x64 installer (unsigned)
-    if: github.event_name == 'workflow_dispatch' && inputs.build_installer
+    if: (github.event_name == 'workflow_dispatch' && inputs.build_installer) || (github.event_name == 'pull_request' && github.base_ref == 'main')
     needs: validate-repository
     runs-on: windows-2025
     timeout-minutes: 360
@@ -105,6 +105,10 @@ jobs:
           fetch-depth: 2
       - name: Set up uv
         uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+      - name: Prepare Windows C++ tools
+        uses: TheMrMilchmann/setup-msvc-dev@b01428496a7be6ea8716337c299ffccc9fadc0c8 # v4.1.1
+        with:
+          arch: x64
       - name: Prepare Inno Setup
         shell: pwsh
         run: |
@@ -152,7 +156,7 @@ jobs:
           sudo apt-get install --no-install-recommends -y build-essential ninja-build nasm yasm pkg-config \
             gettext dpkg-dev xauth xvfb libasound2-dev libjack-jackd2-dev libgtk2.0-dev libmpv-dev \
             libcurl4-openssl-dev libpulse-dev libudev-dev libdbus-1-dev libgl1-mesa-dev \
-            libva-dev libvdpau-dev libxrandr-dev
+            libva-dev libvdpau-dev libxrandr-dev libportal-dev
       - name: Build, install, and exercise the Ubuntu package
         id: installer
         env:

@@ -639,31 +639,6 @@ class InstallerBuildTests(unittest.TestCase):
                         self.assertFalse(list(root.glob("*.pending")))
                         self.assertFalse(list(root.glob("*.unpack")))
 
-    def test_bad_download_keeps_prior_archive_and_unrelated_directory(self):
-        with tempfile.TemporaryDirectory(prefix="_installer-", dir=os.environ.get("AUTOPSY_TEST_TEMP_ROOT")) as temporary:
-            root = Path(temporary)
-            incoming, archive = root / "source.bin", root / "_sdk.zip"
-            incoming.write_bytes(b"unexpected")
-            archive.write_bytes(b"old completed archive")
-            with self.assertRaises(RuntimeError):
-                builder.download_archive({"url": incoming.as_uri(), "sha256": "0" * 64}, archive)
-            self.assertEqual(archive.read_bytes(), b"old completed archive")
-            self.assertFalse((root / "__sdk.zip.pending").exists())
-            url = "https://example.invalid/sdk.zip"
-            for _ in range(2):
-                with mock.patch.object(builder.urllib.request, "urlopen", side_effect=urllib.error.HTTPError(url, 404, "Not Found", Message(), None)), \
-                        self.assertRaisesRegex(RuntimeError, "Dependency download failed for https://example.invalid/sdk.zip: HTTP Error 404") as failure:
-                    builder.download_archive({"url": url, "sha256": "0" * 64}, archive)
-                self.assertIsInstance(failure.exception.__cause__, urllib.error.HTTPError)
-                self.assertEqual(archive.read_bytes(), b"old completed archive")
-                self.assertFalse((root / "__sdk.zip.pending").exists())
-            unrelated = root / "_fixture"
-            unrelated.mkdir()
-            (unrelated / "user-file").write_bytes(b"keep")
-            with self.assertRaises(RuntimeError):
-                builder.remove_owned_tree(unrelated, root)
-            self.assertEqual((unrelated / "user-file").read_bytes(), b"keep")
-
     def test_child_failure_retains_invocation_exit_and_both_streams(self):
         with tempfile.TemporaryDirectory(prefix="_installer-", dir=os.environ.get("AUTOPSY_TEST_TEMP_ROOT")) as temporary:
             root = Path(temporary)
@@ -703,6 +678,33 @@ class InstallerBuildTests(unittest.TestCase):
                         with self.assertRaises(RuntimeError):
                             builder.run_command(command, root, diagnostics, missing_ok=True)
                         self.assertIn("HTTP 403", json.loads(diagnostics.read_text())["stderr"])
+
+
+class InstallerDownloadTests(unittest.TestCase):
+    def test_bad_download_keeps_prior_archive_and_unrelated_directory(self):
+        with tempfile.TemporaryDirectory(prefix="_installer-", dir=os.environ.get("AUTOPSY_TEST_TEMP_ROOT")) as temporary:
+            root = Path(temporary)
+            incoming, archive = root / "source.bin", root / "_sdk.zip"
+            incoming.write_bytes(b"unexpected")
+            archive.write_bytes(b"old completed archive")
+            with self.assertRaises(RuntimeError):
+                builder.download_archive({"url": incoming.as_uri(), "sha256": "0" * 64}, archive)
+            self.assertEqual(archive.read_bytes(), b"old completed archive")
+            self.assertFalse((root / "__sdk.zip.pending").exists())
+            url = "https://example.invalid/sdk.zip"
+            for _ in range(2):
+                with mock.patch.object(builder.urllib.request, "urlopen", side_effect=urllib.error.HTTPError(url, 404, "Not Found", Message(), None)), \
+                        self.assertRaisesRegex(RuntimeError, "Dependency download failed for https://example.invalid/sdk.zip: HTTP Error 404") as failure:
+                    builder.download_archive({"url": url, "sha256": "0" * 64}, archive)
+                self.assertIsInstance(failure.exception.__cause__, urllib.error.HTTPError)
+                self.assertEqual(archive.read_bytes(), b"old completed archive")
+                self.assertFalse((root / "__sdk.zip.pending").exists())
+            unrelated = root / "_fixture"
+            unrelated.mkdir()
+            (unrelated / "user-file").write_bytes(b"keep")
+            with self.assertRaises(RuntimeError):
+                builder.remove_owned_tree(unrelated, root)
+            self.assertEqual((unrelated / "user-file").read_bytes(), b"keep")
 
 
 def sdk_worker(spec_path: Path, root: Path, boundary: int, phase: str) -> None:

@@ -14,7 +14,7 @@ struct CaptureDevice {
    { return kind == DeviceKind::Video || kind == DeviceKind::Unknown; }
 };
 enum class SourceKind { Webcam, Screen, Window, GeneratedTest };
-enum class CaptureBackend { DirectShow, Linux };
+enum class CaptureBackend { DirectShow, Linux, LinuxWayland };
 struct ScreenRegion { int left{}, top{}, width{}, height{}; };
 struct RecordingOptions {
    SourceKind source{SourceKind::Webcam};

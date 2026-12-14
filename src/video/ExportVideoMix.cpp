@@ -380,7 +380,7 @@ public:
    std::wstring invocation;
    std::string output, errors;
    explicit BundledMediaProcess(const std::vector<wxString> &arguments, size_t outputLimit = 16384,
-      const wxString &recordingPath = {})
+      const wxString &recordingPath = {}, [[maybe_unused]] int captureInput = -1)
       : mRecording(!recordingPath.empty()), mOutputLimit(outputLimit)
    {
       if (!outputLimit || outputLimit > 8 * 1024 * 1024)
@@ -480,10 +480,14 @@ public:
          if (::fcntl(mOutputRead.fd(), F_SETFL, O_NONBLOCK) != 0)
             throw std::system_error(errno, std::generic_category(), "Setting up the media tool output pipe");
       }
-      const auto inputFd = ::open("/dev/null", O_RDONLY | O_CLOEXEC);
-      if (inputFd < 0)
-         throw std::system_error(errno, std::generic_category(), "Opening the media tool input");
-      wxFile input{inputFd};
+      wxFile emptyInput;
+      if (captureInput < 0) {
+         const auto inputFd = ::open("/dev/null", O_RDONLY | O_CLOEXEC);
+         if (inputFd < 0)
+            throw std::system_error(errno, std::generic_category(), "Opening the media tool input");
+         emptyInput.Attach(inputFd);
+         captureInput = inputFd;
+      }
       if (mRecording) {
          auto &path = mRecordingFile.get_deleter().path;
          path = fs::u8path(Utf8(recordingPath));
@@ -494,7 +498,7 @@ public:
             throw std::system_error(errno, std::generic_category(), "Creating a new recording file");
          mRecordingFile->Attach(file);
       }
-      const int descriptors[] = {input.fd(), mRecording ? mRecordingFile->fd() : outputWrite.fd(), errorWrite.fd()};
+      const int descriptors[] = {captureInput, mRecording ? mRecordingFile->fd() : outputWrite.fd(), errorWrite.fd()};
       const auto parent = ::getpid();
       mChild = ::fork();
       if (mChild < 0) {
@@ -1272,8 +1276,8 @@ void WriteMediaTextFile(const wxString &destination, const std::string &text, bo
 #endif
 }
 
-void RecordBundledVideoInput(const std::vector<wxString> &arguments,
-   const wxString &destination, wxWindow *parent)
+void RecordVideoToFile(const std::vector<wxString> &arguments,
+   const wxString &destination, wxWindow *parent, int captureInput)
 {
    auto directory = wxFileName(wxStandardPaths::Get().GetExecutablePath()).GetPathWithSep();
 #ifdef _WIN32
@@ -1285,7 +1289,7 @@ void RecordBundledVideoInput(const std::vector<wxString> &arguments,
    std::vector<wxString> native{executable};
    native.insert(native.end(), arguments.begin(), arguments.end());
    try {
-      BundledMediaProcess process{native, 16384, destination};
+      BundledMediaProcess process{native, 16384, destination, captureInput};
       process.Wait(parent, _("Record Video"), _("Recording video. Stop and Add places it at the edit cursor."));
    }
    catch (const std::exception &error) {

@@ -1470,6 +1470,15 @@ void AudacityApp::OnInit0()
 // main frame
 bool AudacityApp::OnInit()
 {
+#ifdef __WXGTK__
+   // Report the installed version before opening preferences or joining an
+   // existing editor instance. This also works with stdout redirected.
+   if (argc == 2 && (argv[1] == "--version" || argv[1] == "-v")) {
+      const auto version = wxString(AUDACITY_VERSION_STRING).ToUTF8();
+      std::printf("AuTopsy v%s\n", version.data());
+      std::exit(0);
+   }
+#endif
    RegisterBuiltinEffects();
 
    // JKC: ANSWER-ME: Who actually added the event loop guarantor?

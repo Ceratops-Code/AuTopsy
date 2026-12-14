@@ -106,6 +106,11 @@ std::vector<std::string> PrepareVideoRecordingArguments(const RecordingOptions &
    }
    case SourceKind::Screen:
    case SourceKind::Window:
+      if (o.backend == CaptureBackend::LinuxWayland) {
+         add({"-thread_queue_size", "64", "-use_wallclock_as_timestamps", "1",
+            "-probesize", "32768", "-analyzeduration", "100000", "-f", "matroska", "-i", "pipe:0"});
+         break;
+      }
       if (o.backend == CaptureBackend::Linux) RequireText(o.x11Display, true);
       add({"-thread_queue_size", "64", "-use_wallclock_as_timestamps", "1", "-f",
          o.backend == CaptureBackend::Linux ? "x11grab" : "gdigrab",
@@ -145,7 +150,7 @@ std::vector<std::string> PrepareVideoRecordingArguments(const RecordingOptions &
       break;
    default: throw std::invalid_argument("Choose a supported video recording source.");
    }
-   if (audio && o.backend == CaptureBackend::Linux && o.source != SourceKind::GeneratedTest) {
+   if (audio && o.backend != CaptureBackend::DirectShow && o.source != SourceKind::GeneratedTest) {
       audioInput = 1;
       add({"-thread_queue_size", "64", "-use_wallclock_as_timestamps", "1", "-isync", "0",
          "-f", "pulse", "-i", o.audio});
