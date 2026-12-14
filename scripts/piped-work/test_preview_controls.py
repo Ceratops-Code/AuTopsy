@@ -97,7 +97,7 @@ class PreviewInput:
         self.message(handle, 0x202, 0, -1)
 
 
-def check_preview_quality(client, root, ffmpeg, ffprobe):
+def check_preview_quality(client, root, ffmpeg, ffprobe, *, playback_clock_required):
     """Every profile opens its actual decode dimensions; repeats reuse its cache."""
     source = root / "_quality-source.mp4"
     # Keep playback live across the native message's 15-second bound. A four-
@@ -135,22 +135,23 @@ def check_preview_quality(client, root, ffmpeg, ffprobe):
         if index in seen:
             assert path == seen[index], "Repeated quality produced a different cache identity."
         seen[index] = path
-    _, buttons = owned_preview_controls(client)
-    status = int(info["previewStatusHandle"])
-    press_preview_button(buttons["play"])
-    wait_for_native_state(lambda: preview_project_seconds(status) > 1.4, "quality-test playback")
-    native.quality(choice, 2)
-    before = preview_project_seconds(status)
-    wait_for_native_state(lambda: preview_project_seconds(status) > before + 0.15, "quality change retains playback")
-    press_preview_button(buttons["pause"])
-    wait_for_native_state(lambda: native.windows.enabled(buttons["play"]), "quality-test pause")
-    time.sleep(0.08)
-    paused = preview_project_seconds(status)
-    native.quality(choice, 4)
-    wait_for_native_state(lambda: abs(preview_project_seconds(status) - paused) < 0.02, "quality change retains pause")
-    time.sleep(0.15)
-    assert abs(preview_project_seconds(status) - paused) < 0.02
-    press_preview_button(buttons["stop"])
+    if playback_clock_required:
+        _, buttons = owned_preview_controls(client)
+        status = int(info["previewStatusHandle"])
+        press_preview_button(buttons["play"])
+        wait_for_native_state(lambda: preview_project_seconds(status) > 1.4, "quality-test playback")
+        native.quality(choice, 2)
+        before = preview_project_seconds(status)
+        wait_for_native_state(lambda: preview_project_seconds(status) > before + 0.15, "quality change retains playback")
+        press_preview_button(buttons["pause"])
+        wait_for_native_state(lambda: native.windows.enabled(buttons["play"]), "quality-test pause")
+        time.sleep(0.08)
+        paused = preview_project_seconds(status)
+        native.quality(choice, 4)
+        wait_for_native_state(lambda: abs(preview_project_seconds(status) - paused) < 0.02, "quality change retains pause")
+        time.sleep(0.15)
+        assert abs(preview_project_seconds(status) - paused) < 0.02
+        press_preview_button(buttons["stop"])
     assert client.data("GetVideoClips") == original
     assert client.data("GetInfo: Type=Clips Format=JSON") == audio
     client.file("SaveProject2", root / "_preview-quality.aup3")
@@ -188,7 +189,7 @@ def check_preview_quality(client, root, ffmpeg, ffprobe):
     client.file("SaveProject2", root / "_preview-quality-cleanup.aup3")
 
 
-def check_preview_controls(client, root):
+def check_preview_controls(client, root, *, playback_clock_required):
     """Native icons, exact seconds, shared mixer and selected-section looping."""
     from ctypes import wintypes as w
     client.file("ImportVideo", root / "source.mp4")
@@ -230,34 +231,36 @@ def check_preview_controls(client, root):
     assert native.message(int(info["previewVolumeHandle"]), 0x400) == round(changed["playbackVolume"] * 100)
     assert changed["captureVolume"] == capture
     native.volume(int(info["previewVolumeHandle"]), round(volume * 100))
-    # Seek while paused retains pause, and Pause itself resumes like the main toolbar.
-    press_preview_button(buttons["play"])
-    wait_for_native_state(lambda: preview_project_seconds(status) > 2.15, "preview playback")
-    press_preview_button(buttons["pause"])
-    wait_for_native_state(lambda: native.windows.enabled(buttons["play"]), "preview pause")
-    time.sleep(0.12)
-    paused = preview_project_seconds(status)
-    native.key(0x27)
-    wait_for_native_state(lambda: abs(preview_project_seconds(status) - paused - 1) < 0.02, "paused one-second seek")
-    time.sleep(0.15)
-    assert abs(preview_project_seconds(status) - paused - 1) < 0.02
-    press_preview_button(buttons["pause"])
-    wait_for_native_state(lambda: preview_project_seconds(status) > paused + 1.15, "pause button resumes")
-    before = preview_project_seconds(status)
-    press_preview_button(int(info["previewForwardHandle"]))
-    wait_for_native_state(lambda: preview_project_seconds(status) > before + 0.95, "playing one-second button seek")
-    press_preview_button(buttons["stop"])
-    wait_for_native_state(lambda: not native.windows.enabled(buttons["stop"]), "preview stop")
+    if playback_clock_required:
+        # Seek while paused retains pause, and Pause itself resumes like the main toolbar.
+        press_preview_button(buttons["play"])
+        wait_for_native_state(lambda: preview_project_seconds(status) > 2.15, "preview playback")
+        press_preview_button(buttons["pause"])
+        wait_for_native_state(lambda: native.windows.enabled(buttons["play"]), "preview pause")
+        time.sleep(0.12)
+        paused = preview_project_seconds(status)
+        native.key(0x27)
+        wait_for_native_state(lambda: abs(preview_project_seconds(status) - paused - 1) < 0.02, "paused one-second seek")
+        time.sleep(0.15)
+        assert abs(preview_project_seconds(status) - paused - 1) < 0.02
+        press_preview_button(buttons["pause"])
+        wait_for_native_state(lambda: preview_project_seconds(status) > paused + 1.15, "pause button resumes")
+        before = preview_project_seconds(status)
+        press_preview_button(int(info["previewForwardHandle"]))
+        wait_for_native_state(lambda: preview_project_seconds(status) > before + 0.95, "playing one-second button seek")
+        press_preview_button(buttons["stop"])
+        wait_for_native_state(lambda: not native.windows.enabled(buttons["stop"]), "preview stop")
     for _ in range(2):
         client.send("SelectTime: Start=0.4 End=0.8")
         time.sleep(0.08)
         press_preview_button(int(info["previewLoopHandle"]))
         loop = client.data("GetVideoPreviewInfo")
         assert loop["loopActive"] and abs(loop["loopStart"] - 0.4) < 0.001 and abs(loop["loopEnd"] - 0.8) < 0.001, loop
-        press_preview_button(buttons["play"])
-        time.sleep(1.1)
-        assert 0.38 <= preview_project_seconds(status) <= 0.85, preview_project_seconds(status)
-        press_preview_button(buttons["stop"])
+        if playback_clock_required:
+            press_preview_button(buttons["play"])
+            time.sleep(1.1)
+            assert 0.38 <= preview_project_seconds(status) <= 0.85, preview_project_seconds(status)
+            press_preview_button(buttons["stop"])
         press_preview_button(int(info["previewLoopHandle"]))
         assert not client.data("GetVideoPreviewInfo")["loopActive"]
     client.send("SelectTime: Start=0.4 End=2.8")
@@ -265,21 +268,22 @@ def check_preview_controls(client, root):
     press_preview_button(int(info["previewLoopHandle"]))
     loop = client.data("GetVideoPreviewInfo")
     assert loop["loopActive"] and abs(loop["loopStart"] - 0.4) < 0.001 and abs(loop["loopEnd"] - 2.8) < 0.001, loop
-    press_preview_button(buttons["play"])
-    wait_for_native_state(lambda: preview_project_seconds(status) > 0.55, "loop before a seek")
-    press_preview_button(int(info["previewForwardHandle"]))
-    wait_for_native_state(lambda: preview_project_seconds(status) > 1.4, "one-second seek within a loop")
-    # Observe a real wrap to the original loop's left edge, not merely a clock
-    # somewhere inside the region. A restart accidentally bounded by the seek
-    # destination would loop from that destination and fail this observation.
-    wait_for_native_state(lambda: preview_project_seconds(status) > 2.5, "approaching the retained loop endpoint")
-    wait_for_native_state(lambda: 0.38 <= preview_project_seconds(status) < 1.2, "wraps to the original loop start")
-    loop_observation = {"playing": native.windows.enabled(buttons["stop"]),
-                        "position": preview_project_seconds(status)}
-    if not (loop_observation["playing"] and 0.38 <= loop_observation["position"] < 2.85):
-        loop_observation["project"] = client.data("GetVideoPreviewInfo")
-        raise AssertionError(loop_observation)
-    press_preview_button(buttons["stop"])
+    if playback_clock_required:
+        press_preview_button(buttons["play"])
+        wait_for_native_state(lambda: preview_project_seconds(status) > 0.55, "loop before a seek")
+        press_preview_button(int(info["previewForwardHandle"]))
+        wait_for_native_state(lambda: preview_project_seconds(status) > 1.4, "one-second seek within a loop")
+        # Observe a real wrap to the original loop's left edge, not merely a clock
+        # somewhere inside the region. A restart accidentally bounded by the seek
+        # destination would loop from that destination and fail this observation.
+        wait_for_native_state(lambda: preview_project_seconds(status) > 2.5, "approaching the retained loop endpoint")
+        wait_for_native_state(lambda: 0.38 <= preview_project_seconds(status) < 1.2, "wraps to the original loop start")
+        loop_observation = {"playing": native.windows.enabled(buttons["stop"]),
+                            "position": preview_project_seconds(status)}
+        if not (loop_observation["playing"] and 0.38 <= loop_observation["position"] < 2.85):
+            loop_observation["project"] = client.data("GetVideoPreviewInfo")
+            raise AssertionError(loop_observation)
+        press_preview_button(buttons["stop"])
     press_preview_button(int(info["previewLoopHandle"]))
     assert client.data("GetInfo: Type=Clips Format=JSON") == original_audio
     client.file("SaveProject2", root / "_preview-controls.aup3")
@@ -373,7 +377,7 @@ def measure_preview_sample_window(report):
             "sampled_window_dropped_frames": dropped, "sampled_window_decoder_dropped_frames": decoder_dropped}
 
 
-def check_preview_soak(client, root):
+def check_preview_soak(client, root, *, playback_clock_required):
     """Measure sustained proxy playback, loop sync, response time and resource growth.
 
     This is a machine-scoped smoke bound, not a promise about every long project.
@@ -401,63 +405,70 @@ def check_preview_soak(client, root):
     audio = client.data("GetInfo: Type=Clips Format=JSON")
     assert len(audio) == 32 and any(abs(clip["start"] - origin) < 0.001 for clip in audio), audio
     video = [(clip["id"], clip["start"], clip["end"]) for clip in client.data("GetVideoClips")["clips"]]
-    status = int(info["previewStatusHandle"])
-    windows = PreviewNativeWindows()
     press_preview_button(int(info["previewLoopHandle"]))
-    press_preview_button(buttons["play"])
-    wait_for_native_state(lambda: preview_project_seconds(status) > origin + 1.2,
-                          "soak audio clock starts")
-    time.sleep(3)  # Exclude first decoder/renderer allocation from growth limits.
-    pid = int(os.environ["AUTOPSY_OWNED_APP_PID"])
-    baseline = read_owned_process_resources(pid)
-    started, samples = time.monotonic(), []
-    previous, wraps = preview_project_seconds(status), 0
-    try:
-        while time.monotonic() - started < seconds:
-            call_started = time.monotonic()
-            # Configured scripting commands stop audio before executing. Read
-            # the real status HWND while live, then inspect the application's
-            # bounded timing samples after stopping through its normal button.
-            current = preview_project_seconds(status)
-            response = time.monotonic() - call_started
-            assert windows.enabled(buttons["pause"]) and windows.visible(int(info["previewSurfaceHandle"]))
-            assert origin + 1 <= current <= origin + 15, current
-            assert response < 2, f"Preview command stalled for {response:.3f}s."
-            if current < previous - 1:
-                wraps += 1
-            samples.append({"elapsed": time.monotonic() - started,
-                            "audio": current - origin,
-                            "response": response, **read_owned_process_resources(pid)})
-            previous = current
-            time.sleep(0.25)
-    finally:
-        press_preview_button(buttons["stop"])
-        loop = client.data("GetVideoPreviewInfo")
-        if loop["loopActive"]:
-            press_preview_button(int(info["previewLoopHandle"]))
-    latency = sorted(row["response"] for row in samples)
-    timing = measure_preview_sample_window(loop)
-    assert wraps >= int(seconds / 14) - 1, "Playback did not sustain the selected loop."
-    observed = {
-        "seconds": time.monotonic() - started, "samples": len(samples), "wraps": wraps,
-        "video_clips": len(clips), "timeline_origin_seconds": origin,
-        **timing, "timing_scope": "observed increases in final retained window; counters reset on seeks",
-        "response_p95_seconds": latency[int((len(latency) - 1) * 0.95)],
-        "private_growth_bytes": max(row["private_bytes"] for row in samples) - baseline["private_bytes"],
-        "handle_growth": max(row["handles"] for row in samples) - baseline["handles"],
-    }
-    (root / "_playback.json").write_text(json.dumps(observed, indent=2), encoding="utf-8")
-    assert observed["response_p95_seconds"] < 0.5, observed
-    assert observed["drift_p95_seconds"] < 0.15, observed
-    assert timing["sampled_window_dropped_frames"] + timing["sampled_window_decoder_dropped_frames"] <= timing["timing_window_seconds"] * 30 * 0.02 + 3, observed
-    assert observed["private_growth_bytes"] <= 128 * 1024 * 1024, observed
-    assert observed["handle_growth"] <= 64, observed
+    selection = client.data("GetVideoPreviewInfo")
+    assert selection["loopActive"]
+    if not playback_clock_required:
+        press_preview_button(int(info["previewLoopHandle"]))
+        assert not client.data("GetVideoPreviewInfo")["loopActive"]
+    if playback_clock_required:
+        status = int(info["previewStatusHandle"])
+        windows = PreviewNativeWindows()
+        press_preview_button(buttons["play"])
+        wait_for_native_state(lambda: preview_project_seconds(status) > origin + 1.2,
+                              "soak audio clock starts")
+        time.sleep(3)  # Exclude first decoder/renderer allocation from growth limits.
+        pid = int(os.environ["AUTOPSY_OWNED_APP_PID"])
+        baseline = read_owned_process_resources(pid)
+        started, samples = time.monotonic(), []
+        previous, wraps = preview_project_seconds(status), 0
+        try:
+            while time.monotonic() - started < seconds:
+                call_started = time.monotonic()
+                # Configured scripting commands stop audio before executing. Read
+                # the real status HWND while live, then inspect the application's
+                # bounded timing samples after stopping through its normal button.
+                current = preview_project_seconds(status)
+                response = time.monotonic() - call_started
+                assert windows.enabled(buttons["pause"]) and windows.visible(int(info["previewSurfaceHandle"]))
+                assert origin + 1 <= current <= origin + 15, current
+                assert response < 2, f"Preview command stalled for {response:.3f}s."
+                if current < previous - 1:
+                    wraps += 1
+                samples.append({"elapsed": time.monotonic() - started,
+                                "audio": current - origin,
+                                "response": response, **read_owned_process_resources(pid)})
+                previous = current
+                time.sleep(0.25)
+        finally:
+            press_preview_button(buttons["stop"])
+            loop = client.data("GetVideoPreviewInfo")
+            if loop["loopActive"]:
+                press_preview_button(int(info["previewLoopHandle"]))
+        latency = sorted(row["response"] for row in samples)
+        timing = measure_preview_sample_window(loop)
+        assert wraps >= int(seconds / 14) - 1, "Playback did not sustain the selected loop."
+        observed = {
+            "seconds": time.monotonic() - started, "samples": len(samples), "wraps": wraps,
+            "video_clips": len(clips), "timeline_origin_seconds": origin,
+            **timing, "timing_scope": "observed increases in final retained window; counters reset on seeks",
+            "response_p95_seconds": latency[int((len(latency) - 1) * 0.95)],
+            "private_growth_bytes": max(row["private_bytes"] for row in samples) - baseline["private_bytes"],
+            "handle_growth": max(row["handles"] for row in samples) - baseline["handles"],
+        }
+        (root / "_playback.json").write_text(json.dumps(observed, indent=2), encoding="utf-8")
+        assert observed["response_p95_seconds"] < 0.5, observed
+        assert observed["drift_p95_seconds"] < 0.15, observed
+        assert timing["sampled_window_dropped_frames"] + timing["sampled_window_decoder_dropped_frames"] <= timing["timing_window_seconds"] * 30 * 0.02 + 3, observed
+        assert observed["private_growth_bytes"] <= 128 * 1024 * 1024, observed
+        assert observed["handle_growth"] <= 64, observed
     assert client.data("GetInfo: Type=Clips Format=JSON") == audio
     assert [(clip["id"], clip["start"], clip["end"]) for clip in client.data("GetVideoClips")["clips"]] == video
-    for _ in range(2):
-        press_preview_button(buttons["play"])
-        wait_for_native_state(lambda: windows.enabled(buttons["pause"]), "restart after soak")
-        press_preview_button(buttons["stop"])
+    if playback_clock_required:
+        for _ in range(2):
+            press_preview_button(buttons["play"])
+            wait_for_native_state(lambda: windows.enabled(buttons["pause"]), "restart after soak")
+            press_preview_button(buttons["stop"])
     client.file("SaveProject2", root / "_soak.aup3")
 
 

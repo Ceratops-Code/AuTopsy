@@ -649,11 +649,12 @@ For example, run
 `gh workflow run validate.yml --ref release/local -f build_installer=false`.
 Its repository checks precede the installer job. The builder runs its native
 project-compatibility case before packaging, against pinned portable Audacity
-consumers. If the GitHub-hosted Windows runner has zero playback devices,
-the preview case still checks preview creation, soundtrack import, and project
-reopen, and the retiming case still checks editing, rendering, and saved projects.
-Each receipt records the playback coverage. Local release qualification runs
-all playback measurements. The workflow saves the build’s JSON stdout for upload with its
+consumers. On a GitHub-hosted Windows runner, the preview, retiming, navigation,
+transport, and playback soak tests omit their live playback steps only when
+Windows reports zero playback devices. Editing, rendering, stopped controls, loop
+settings, and project save and reopen checks still run in their respective cases.
+Each receipt records the playback coverage. Local release qualification runs all
+playback checks. The workflow saves the build’s JSON stdout for upload with its
 unsigned installer. Both files are retained for 14 days.
 Signing is a separate service approval and is not claimed by this job.
 
