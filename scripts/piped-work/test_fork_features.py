@@ -792,7 +792,10 @@ def check_video_tracks(client, root, ffmpeg, ffprobe, *, playback_clock_required
     other.rename(offline)
     try:
         client.file("OpenProject2", root / "video.aup3")
-        client.send("FitV")
+        # Eight video tracks exceed the panel height on a smaller display.
+        client.send("FirstTrack")
+        for _ in range(3):
+            client.send("NextTrack")
         time.sleep(0.2)
         rows = client.data("GetVideoPreviewInfo")["videoTrackRows"]
         assert rows[3]["y"] >= 0 and rows[3]["dataWidth"] > 0, rows
