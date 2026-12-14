@@ -229,7 +229,7 @@ mutable copy of the project. Render plans and assembled snapshots are derived.
 | `src/video/TestVideoPlayback.cpp` | Independent timing/playback/flags/export tests | Preserve current simple model contracts |
 | `src/video/TestVideoEdits.cpp` | Dedicated edit-plan and publication cases | Stale-state, rejected-batch, repeated/interrupted and bound-movement contracts |
 | `src/video/TestVideoComposition.cpp` | Dedicated layer/crop/embedded-geometry cases | Picture eligibility and placement without native objects or codecs |
-| `scripts/run_affected_tests.py` and `test_run_affected_tests.py` | One portable input/check map, named execution and bounded receipts | Local/CI affected selection; separate native-acceptance impact |
+| `scripts/run_affected_tests.py` and `test_run_affected_tests.py` | One portable input/check map, named execution and bounded receipts | Local and manually dispatched selection; separate native-acceptance impact |
 | `scripts/piped-work/test_fork_features.py` | Native feature dispatch, exact-input result reuse and bounded attempt outcomes | Adapter contracts through public commands |
 | `scripts/piped-work/run_native_test_sessions.py` | Native process/profile and case registry; compatible project-session batching | Fresh-project boundaries, separate named receipts and failed-session retirement |
 | `scripts/piped-work/prepare_test_media.py` | Bounded neutral-media and completed speech-model groups | Recipe/tool identities, atomic publication and independent scenario copies |
@@ -1471,7 +1471,8 @@ command that would itself stop playback. The shared harness keeps its process an
 display boundary checks before each effect.
 
 `run_affected_tests.py` is the single portable impact-map/runner owner. The SDLC
-test action and CI call it; individual checks never call the aggregate. CTest
+test action and manually dispatched workflow call it; individual checks never
+call the aggregate. CTest
 discovers actual compiled Catch2 names, so selection does not parse source text.
 The map expands changed shared inputs to dependent groups, builds only their
 targets and executes only named checks without matching acceptance. Changed

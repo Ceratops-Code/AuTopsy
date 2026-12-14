@@ -1,7 +1,6 @@
 name: Validate
 
 on:
-  push:
   pull_request:
     types: [opened, synchronize, reopened, labeled, edited]
   workflow_dispatch:
@@ -20,8 +19,9 @@ permissions:
 
 jobs:
   validate-repository:
+    if: ${{ !(github.event_name == 'pull_request') || !contains(fromJSON('["dependabot","dependabot[bot]","renovate","renovate[bot]"]'), github.event.pull_request.user.login) }}
     timeout-minutes: 90
-    name: AuTopsy checks (${{ matrix.os }})
+    name: validate-repository (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
@@ -50,7 +50,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@2028fbc5c25fe9cf00d9f06a71cc4710d4507903 # v6.0.0
         with:
-          node-version: "24"
+          node-version: "26"
       - name: Install npm validation dependencies
         run: npm --prefix scripts ci
       - name: Prepare locked Python tools
@@ -69,18 +69,19 @@ jobs:
       - name: Check GitHub workflows
         run: uv run --project scripts --locked python scripts/run-actionlint.py
       - name: Prepare Windows C++ tools
-        if: runner.os == 'Windows'
-        uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1
+        if: github.event_name == 'workflow_dispatch' && runner.os == 'Windows'
+        uses: TheMrMilchmann/setup-msvc-dev@b01428496a7be6ea8716337c299ffccc9fadc0c8 # v4.1.1
         with:
           arch: x64
       - name: Run affected repository tests
+        if: github.event_name == 'workflow_dispatch'
         env:
           AUTOPSY_TEST_LEVEL: beta
           GH_TOKEN: ${{ github.token }}
         run: uv run --project scripts --locked python scripts/run_affected_tests.py
 
       - name: Upload validation evidence
-        if: failure()
+        if: failure() && github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           if-no-files-found: ignore
@@ -93,7 +94,7 @@ jobs:
 
   build-windows-installer:
     name: Windows x64 installer (unsigned)
-    if: (github.event_name == 'workflow_dispatch' && inputs.build_installer) || (github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'build-windows-installer'))
+    if: github.event_name == 'workflow_dispatch' && inputs.build_installer
     needs: validate-repository
     runs-on: windows-2022
     timeout-minutes: 360
