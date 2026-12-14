@@ -222,6 +222,10 @@ jobs:
           work="$(dirname "$GITHUB_WORKSPACE")/tmp/$(basename "$GITHUB_WORKSPACE")/primary/_installer-build/ubuntu-installer/_fork-tests"
           install -d -m 700 "$work"
           export XDG_RUNTIME_DIR="$work"
+          # Unix sockets, including pipewire-0-manager, have a 108-byte limit.
+          export PIPEWIRE_RUNTIME_DIR="$RUNNER_TEMP"
+          dbus-update-activation-environment XDG_RUNTIME_DIR PIPEWIRE_RUNTIME_DIR \
+            WAYLAND_DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE GTK_A11Y
 
           pipewire &
           processes=("$!")
@@ -233,13 +237,13 @@ jobs:
           trap 'kill "${processes[@]}" 2>/dev/null || true; wait || true; cat "$XDG_RUNTIME_DIR/_shell.log"' EXIT
 
           for attempt in {1..60}; do
-            if [[ -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" && -S "$XDG_RUNTIME_DIR/pipewire-0" ]]; then
+            if [[ -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" && -S "$PIPEWIRE_RUNTIME_DIR/pipewire-0" ]]; then
               break
             fi
             sleep 1
           done
           test -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY"
-          test -S "$XDG_RUNTIME_DIR/pipewire-0"
+          test -S "$PIPEWIRE_RUNTIME_DIR/pipewire-0"
           DISPLAY="$(sed -nE 's/.*Using public X11 display (:[0-9]+),.*/\1/p' "$XDG_RUNTIME_DIR/_shell.log" | tail -n1)"
           test -n "$DISPLAY"
           shopt -s nullglob
@@ -247,8 +251,8 @@ jobs:
           test "${#cookies[@]}" -eq 1
           export DISPLAY XAUTHORITY="${cookies[0]}"
           timeout 20 xdpyinfo >/dev/null
-          dbus-update-activation-environment DISPLAY XAUTHORITY WAYLAND_DISPLAY XDG_RUNTIME_DIR \
-            XDG_CURRENT_DESKTOP XDG_SESSION_TYPE GTK_A11Y
+          dbus-update-activation-environment DISPLAY XAUTHORITY
+          timeout 30 gdbus wait --session org.gnome.Mutter.ScreenCast
           /usr/libexec/xdg-desktop-portal-gnome &
           processes+=("$!")
           /usr/libexec/xdg-desktop-portal &
