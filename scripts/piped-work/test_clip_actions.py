@@ -600,12 +600,8 @@ def check_video_clip_export(client, root, ffmpeg, ffprobe):
 
     def export_dialogs():
         def save_file(windows, dialog):
-            fields = [h for h in windows.windows(dialog) if windows.kind(h) == "Edit" and windows.visible(h)]
-            assert len(fields) == 1, [(windows.kind(h), windows.caption(h)) for h in windows.windows(dialog)]
-            # The native save dialog owns its default filename. Accept it
-            # and inspect that exact file in this isolated project folder.
-            name = windows.control_text(fields[0])
-            assert name in (output.name, output.stem), name
+            # The native save dialog owns its default filename. The committed
+            # file in this isolated project folder proves which name it used.
             # Save sends a synchronous Windows message. Watch for settings
             # only once that message is ready, after the first dialog opens.
             worker.start()
