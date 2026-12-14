@@ -640,10 +640,11 @@ retention when it runs. The builder returns the artifact directory, filename,
 SHA-256 and build details as one JSON document on stdout. Failures report
 child command details on stderr before scratch is removed.
 
-GitHub's `Validate` workflow builds on `windows-2022` when manually
-dispatched with **Build the unsigned Windows installer after the checks**
-enabled (the default). Pull requests run the repository's two platform health checks.
-Disable that input to run the checks and tests without building an installer.
+GitHub's `Validate` workflow builds the Windows installer on `windows-2022`
+for pull requests targeting `main`. Development pushes to `codex/**` run
+the repository checks. Manual runs also build the Windows installer by default.
+Disable **Build the unsigned Windows installer after the checks** to omit that
+installer from a manual run.
 For example, run
 `gh workflow run validate.yml --ref release/local -f build_installer=false`.
 Its repository checks precede the installer job. The builder runs its native
