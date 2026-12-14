@@ -678,6 +678,8 @@ def check_edit_cursor_line(client, root, ffmpeg):
     client.file("ImportVideo", root / "source.mp4")
     client.file("Import2", root / "tone-b.wav")
     client.send("FitInWindow")
+    # Import scrolls to the new audio track on smaller displays.
+    client.send("FirstTrack")
     windows = ClipDialogWindows()
     user = windows.api
     user.SetWindowPos.argtypes = [w.HWND, w.HWND, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, w.UINT]
