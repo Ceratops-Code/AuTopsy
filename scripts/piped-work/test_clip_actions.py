@@ -598,13 +598,16 @@ def check_video_clip_export(client, root, ffmpeg, ffprobe):
     def export_menu():
         operate_owned_video_track(client, 3, track=0, gesture="context", menu_path=("Export Clip...",))
 
-    def save_file(windows, dialog):
-        fields = [h for h in windows.windows(dialog) if windows.kind(h) == "Edit" and windows.visible(h)]
-        assert len(fields) == 1, [(windows.kind(h), windows.caption(h)) for h in windows.windows(dialog)]
-        windows.text(fields[0], output)
-        windows.click(windows.button(dialog, "Save"))
-
     def export_dialogs():
+        def save_file(windows, dialog):
+            fields = [h for h in windows.windows(dialog) if windows.kind(h) == "Edit" and windows.visible(h)]
+            assert len(fields) == 1, [(windows.kind(h), windows.caption(h)) for h in windows.windows(dialog)]
+            windows.text(fields[0], output)
+            # Save sends a synchronous Windows message. Watch for settings
+            # only once that message is ready, after the first dialog opens.
+            worker.start()
+            windows.click(windows.button(dialog, "Save"))
+
         for commit in (False, True):
             errors = []
 
@@ -620,7 +623,6 @@ def check_video_clip_export(client, root, ffmpeg, ffprobe):
                     errors.append(error)
 
             worker = threading.Thread(target=handle_settings, daemon=True)
-            worker.start()
             with_native_dialog(export_menu, "Export Video Clip with Audio Mix", save_file, menu_gesture=True)
             worker.join(timeout=20)
             assert not worker.is_alive()
