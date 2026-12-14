@@ -226,7 +226,7 @@ The application appears as AuTopsy in the desktop menu. The `autopsy-editor` pac
 
 The SDLC declares the `ubuntu-installer` alongside `windows-installer`. Both use `scripts/build/build_video_installer.py`. Each build uses a disposable `_installer-build` directory for its platform and reports the finished package to Ceratops through the same receipt format. The finished `.deb` goes into the `ubuntu-installer` package slot in the shared Git directory. GitHub uploads the checked package for 14 days.
 
-The Ubuntu job installs the `.deb` and opens that editor on a private virtual display. It imports real media files and checks exported MP4 and MKV streams, audio and picture timing, variable frame rates, and the supported encoder presets. The hosted Windows installer job also installs its candidate and runs the same audio-import and video-export timing check before uploading the installer. On both platforms video export calls Conan's FFmpeg libraries directly. The installers also include the FFmpeg and FFprobe commands used for media preparation, relinking, recording, and the test fixtures.
+The Ubuntu installer job installs the `.deb` and opens the editor on a private Xorg display. A second job, `test-ubuntu-wayland`, installs the same uploaded package in a private GNOME Wayland desktop. It checks that dismissing the picker leaves no file and that **Stop and Add** inserts a playable recording at the edit cursor. The installer job imports real media files and checks exported MP4 and MKV streams, audio and picture timing, variable frame rates, and the supported encoder presets. The hosted Windows installer job also installs its candidate and runs the same audio-import and video-export timing check before uploading the installer. On both platforms video export calls Conan's FFmpeg libraries directly. The installers also include the FFmpeg and FFprobe commands used for media preparation, relinking, recording, and the test fixtures.
 
 ## Advanced
 
@@ -392,7 +392,7 @@ setup keeps that locale stable after capturing the regional display separator.
 
 Configure the normal AuTopsy build with these additional options:
 
-    cmake -S . -B _build -G "Visual Studio 17 2022" -A x64 -Daudacity_has_tests=ON -Daudacity_has_video_preview=ON -Daudacity_video_mpv_sdk="<extracted-mpv-sdk>"
+    cmake -S . -B _build -G "Visual Studio 17 2022" -A x64 -Daudacity_has_tests=ON -Dautopsy_has_video=ON -Daudacity_video_mpv_sdk="<extracted-mpv-sdk>"
     cmake --build _build --config Release --parallel 4
     ctest --test-dir _build -C Release -R "^(video-playback|video-timeline|fork-groups|fork-tracks|fork-video|fork-media|fork-preview)$" --output-on-failure
     cmake -S . -B _build -DINNO_SETUP_COMPILER="<Inno-Setup-6.7.3>/ISCC.exe"
@@ -415,7 +415,7 @@ It publishes completed installers atomically in `_build/package`, with a content
 ID in each filename, and retains the current installer and at most two older
 ones per architecture. Its private pending copy is removed at the next build.
 A process lock prevents simultaneous packaging from removing live staging files.
-Set audacity_has_video_preview=OFF to build without the video feature or SDKs.
+Set autopsy_has_video=OFF to build without the video feature or SDKs.
 The inherited binary updater is excluded from AuTopsy builds; its service offers
 upstream releases rather than AuTopsy builds. Product help and feedback link to
 this fork's repository. Upstream source updates use the manual process in README.md.

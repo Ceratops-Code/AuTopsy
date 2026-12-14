@@ -119,7 +119,7 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
    return()
 endif()
 
-if(NOT audacity_has_video_preview)
+if(NOT autopsy_has_video)
    return()
 endif()
 

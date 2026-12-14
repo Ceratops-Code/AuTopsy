@@ -411,7 +411,7 @@ def build_installer(source: Path, build: Path, inno: Path, native_tests: str | N
     configure = [
         cmake, "-S", str(source), "-B", str(build), "-G", "Visual Studio 17 2022", "-A", "x64",
         "-DCMAKE_CONFIGURATION_TYPES=Release",
-        "-Daudacity_has_tests=ON", "-Daudacity_has_video_preview=ON", "-Daudacity_has_networking=OFF",
+        "-Daudacity_has_tests=ON", "-Dautopsy_has_video=ON", "-Daudacity_has_networking=OFF",
         "-Daudacity_has_asio_support=OFF", "-Daudacity_bundle_gplv3=ON",
         "-Daudacity_video_mpv_sdk=" + str(mpv),
         "-DINNO_SETUP_COMPILER=" + str(inno),
@@ -700,7 +700,7 @@ def build_ubuntu_installer(source: Path, build: Path, version: str, artifact_dir
     pending = package / filename
     run_command(["cmake", "-S", str(source), "-B", str(build), "-G", "Ninja",
                  "-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_INSTALL_PREFIX=/usr", "-DCMAKE_INSTALL_LIBDIR=lib",
-                 "-Daudacity_has_tests=ON", "-Daudacity_has_video_preview=ON", "-Daudacity_has_networking=OFF",
+                 "-Daudacity_has_tests=ON", "-Dautopsy_has_video=ON", "-Daudacity_has_networking=OFF",
                  "-Daudacity_use_ffmpeg=loaded", "-Daudacity_bundle_gplv3=ON", "-Dautopsy_package_ubuntu=ON",
                  "-Dautopsy_debian_version=" + deb_version, "-DPython3_EXECUTABLE=" + sys.executable],
                 source, diagnostics, operation="Ubuntu installer configuration")

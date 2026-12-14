@@ -816,7 +816,8 @@ class SelectionTests(unittest.TestCase):
         for host, installer_checks in (("win32", {installer}), ("linux", set())):
             with self.subTest(host=host), patch.object(runner.sys, "platform", host):
                 for _ in range(2):
-                    self.assertEqual(self.names(["scripts/build/build_video_installer.py"]), installer_checks)
+                    self.assertEqual(self.names(["scripts/build/build_video_installer.py"]),
+                                     {"fork-installer-download"} | installer_checks)
                     self.assertEqual(self.names(["scripts/uv.lock"]), shared_checks | installer_checks)
                     self.assertEqual({group.name for group in runner.select_groups([], all_checks=True)[0]},
                                      shared_checks | installer_checks)

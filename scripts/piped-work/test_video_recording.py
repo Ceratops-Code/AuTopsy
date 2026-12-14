@@ -1,13 +1,15 @@
 """Direct capture through the public command, using only generated/owned media.
 
 The harness owns the marked profile, secondary-display process and cleanup.
-Camera/microphone hardware is never opened: invalid-device cases fail before
-capture, and the screen case records only the private editor's own HWND.
+Camera and microphone hardware stay unused. Windows records the private editor
+window. Ubuntu's Wayland check shares a disposable virtual desktop.
 """
 import ctypes
 import hashlib
 import json
 import os
+import subprocess
+import textwrap
 import time
 from ctypes import wintypes as w
 
@@ -120,7 +122,90 @@ def check_imported_recording(client, path, start, *, audio):
 
 
 def check_video_recording(client, root, ffmpeg, ffprobe):
-    """Repeated MKV/MP4 capture, linked cursor placement and ordinary reopen."""
+    """Repeated capture and cursor placement using the runner's desktop."""
+    if os.environ.get("XDG_SESSION_TYPE") == "wayland":
+        # The real GNOME portal and the editor share this private desktop.
+        # AT-SPI is provided by Ubuntu's system Python.
+        driver = textwrap.dedent(r"""
+            import sys
+            import time
+            from pathlib import Path
+
+            import pyatspi
+
+            output = Path(sys.argv[2])
+            steps = ["Cancel"] if sys.argv[1] == "cancel" else ["Entire Screen", "monitor", "Share", "Stop and Add"]
+            for title in steps:
+                deadline = time.monotonic() + 25
+                observed = []
+                while time.monotonic() < deadline:
+                    if title == "Stop and Add" and (not output.is_file() or output.stat().st_size < 4096):
+                        time.sleep(0.1)
+                        continue
+                    desktop = pyatspi.Registry.getDesktop(0)
+                    window_title = "Record Video" if title == "Stop and Add" else "Share Screen"
+                    controls = [window for app in desktop if app is not None for window in app
+                                if window is not None and window.name == window_title]
+                    observed = []
+                    while controls:
+                        node = controls.pop()
+                        state = node.getState()
+                        if not state.contains(pyatspi.STATE_SHOWING):
+                            continue
+                        controls.extend(child for child in node if child is not None)
+                        role = node.getRoleName()
+                        observed.append((role, node.name))
+                        expected = (node.name == title if title != "monitor" else
+                                    role == "toggle button" and node.name not in ("Windows", "Entire Screen"))
+                        if not expected or not state.contains(pyatspi.STATE_SENSITIVE):
+                            continue
+                        try:
+                            action = node.queryAction()
+                        except NotImplementedError:
+                            continue
+                        if title == "Stop and Add":
+                            time.sleep(0.8)
+                        if action.nActions and action.doAction(0):
+                            break
+                    else:
+                        time.sleep(0.15)
+                        continue
+                    break
+                else:
+                    raise RuntimeError(f"Could not activate {title!r}. Visible controls: {observed}")
+            """)
+        for index in range(2):
+            client.send("New")
+            start = 2.75 + index
+            client.send(f"SelectTime: Start={start} End={start}")
+            path = root / f"_recorded-{index}.mkv"
+            before = model(client)
+            for choice in ("cancel", "share"):
+                with subprocess.Popen(
+                    ["/usr/bin/python3", "-c", driver, choice, str(path)],
+                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                ) as portal:
+                    try:
+                        record(client, path, duration=0, audio=False, source="Screen", success=choice == "share")
+                    finally:
+                        # The native worker also bounds a stuck script-pipe dialog.
+                        try:
+                            output, _ = portal.communicate(timeout=15)
+                        except subprocess.TimeoutExpired:
+                            portal.kill()
+                            output, _ = portal.communicate()
+                            raise RuntimeError(f"Wayland {choice} picker did not finish: {output}") from None
+                        if portal.returncode:
+                            raise RuntimeError(f"Wayland {choice} picker exited {portal.returncode}: {output}")
+                if choice == "cancel":
+                    assert not path.exists() and model(client) == before
+            probe_recording(ffprobe, path, audio=False, minimum=8)
+            check_imported_recording(client, path, start, audio=False)
+            run_process([ffmpeg, "-v", "error", "-i", path, "-f", "null", "-"], timeout=30)
+            client.file("SaveProject2", root / f"_recorded-{index}.aup3")
+            client.send("Close")
+        return
+
     for index, (extension, audio) in enumerate((("mkv", True), ("mp4", True), ("mkv", False))):
         client.send("New")
         start = 2.75 + index

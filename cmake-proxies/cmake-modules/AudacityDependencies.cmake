@@ -137,7 +137,7 @@ endfunction()
 # Process the list of the 3d party libraries
 include (DependenciesList)
 
-if(audacity_has_video_preview)
+if(autopsy_has_video)
    if(NOT ${_OPT}conan_enabled)
       message(FATAL_ERROR "AuTopsy video requires the Conan FFmpeg runtime.")
    endif()

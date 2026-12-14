@@ -1094,14 +1094,15 @@ def run_requested_cases(args, root, case_api):
 
         if (os.environ.get("GITHUB_ACTIONS") != "true" or not os.environ.get("XAUTHORITY")
                 or not re.fullmatch(r":\d+(\.\d+)?", os.environ.get("DISPLAY", ""))):
-            raise RuntimeError("Run the Ubuntu integration checks in the isolated GitHub Xvfb session.")
+            raise RuntimeError("Run the Ubuntu integration checks on the isolated GitHub display.")
         if args.case not in UBUNTU_NATIVE_CASES or args.cases or args.interrupt_cache or args.reject_display:
             raise RuntimeError("Choose a supported Ubuntu media check.")
         module = (Path(args.ffmpeg).parent / "modules/mod-script-pipe.so").resolve(strict=True)
         pipes = [Path(WRITE_NAME), Path(READ_NAME)]
         if any(os.path.lexists(path) for path in pipes):
             raise RuntimeError("A scripting pipe already exists for the runner account.")
-        display = {"device": os.environ["DISPLAY"], "work": [0, 0, 1280, 800]}
+        display = {"device": os.environ["DISPLAY"], "work": [0, 0, 1280, 800],
+                   "session_type": os.environ.get("XDG_SESSION_TYPE", "x11")}
         pipe = pipes[0]
     elif os.name != "nt":
         raise RuntimeError("Run the scripting integration cases on Windows or Ubuntu.")

@@ -314,6 +314,7 @@ deliverables:
           check-groups:
             tests:
               no-op: The Ubuntu builder installs its candidate in GitHub Actions and runs the native audio and video checks before accepting the package.
+                The GitHub test-ubuntu-wayland job uses the same uploaded package to check the recording picker, cancellation and Stop and Add.
         build:
           parameters: [version, artifact_directory]
           result-schema: ceratops-builder-output
