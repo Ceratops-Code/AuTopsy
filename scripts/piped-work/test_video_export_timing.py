@@ -109,9 +109,10 @@ def check_video_export_timing(client, root, ffmpeg, ffprobe):
 def check_low_rate_export(client, root, ffmpeg, ffprobe):
     """Keeping a valid timelapse source rate must also work after picture edits."""
     source = root / "_timelapse.mp4"
+    # Keep the audio stream longer than the picture on either platform.
     run_process([ffmpeg, "-v", "error", "-nostdin", "-y", "-f", "lavfi", "-i",
                  "color=c=0x404040:s=160x100:r=1/2:d=6", "-i", str(root / "_sync.wav"),
-                 "-t", "6", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "0",
+                 "-t", "6.25", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "0",
                  "-c:a", "aac", str(source)], timeout=30)
     client.send("SelectAll")
     client.send("RemoveTracks")
