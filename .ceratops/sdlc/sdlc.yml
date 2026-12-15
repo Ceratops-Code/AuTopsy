@@ -300,31 +300,6 @@ deliverables:
                 - --publish-installer
                 - --accepted-artifacts
                 - '{artifacts}'
-    ubuntu-installer:
-      version: {mode: receipt-only}
-      root-dir: src
-      additional-source-files: *installer-product-inputs
-      build-after: []
-      artifact:
-        type: ubuntu-installer
-        output-directory: .
-        filename-pattern: autopsy-editor_*_amd64.deb
-      actions:
-        pre-build-checks:
-          check-groups:
-            tests:
-              requires:
-                tools: []
-              no-op: The Ubuntu builder installs its candidate in GitHub Actions and runs the native audio and video checks before accepting the package.
-                The GitHub test-ubuntu-wayland job uses the same uploaded package to check the recording picker, cancellation and Stop and Add.
-        build:
-          parameters: [version, artifact_directory]
-          result-schema: ceratops-builder-output
-          requires:
-            tools: [uv, cmake, ctest]
-          steps:
-            - run: [uv, run, --project, scripts, --locked, python, scripts/build/build_video_installer.py,
-                    --version, '{version}', --artifact-directory, '{artifact_directory}', --receipt-file, '{build_receipt}']
   apps:
     autopsy:
       version:
