@@ -64,12 +64,13 @@ static void FindFilesInPathList(const wxString & pattern,
 
 static bool TranslationExists(const FilePaths &pathList, wxString code)
 {
+   const auto catalog = wxString::FromUTF8(AUTOPSY_LOCALE_DOMAIN) + L".mo";
    FilePaths results;
-   FindFilesInPathList(code + L"/audacity.mo", pathList, results);
+   FindFilesInPathList(code + L"/" + catalog, pathList, results);
 #if defined(__WXMAC__)
-   FindFilesInPathList(code + L".lproj/audacity.mo", pathList, results);
+   FindFilesInPathList(code + L".lproj/" + catalog, pathList, results);
 #endif
-   FindFilesInPathList(code + L"/LC_MESSAGES/audacity.mo", pathList, results);
+   FindFilesInPathList(code + L"/LC_MESSAGES/" + catalog, pathList, results);
    return (results.size() > 0);
 }
 

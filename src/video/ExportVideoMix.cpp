@@ -16,6 +16,7 @@ extern "C" {
 #include <libavfilter/buffersink.h>
 #include <libavfilter/buffersrc.h>
 #include <libavformat/avformat.h>
+#include <libavutil/common.h>
 #include <libavutil/display.h>
 }
 #include <sndfile.h>
@@ -714,6 +715,7 @@ struct VideoExportDecoder
    VideoExportHandle<AVFrame, av_frame_free> frame;
    const AVStream *stream{};
    AVFilterContext *filterInput{};
+   int64_t presentationOrigin{AV_NOPTS_VALUE};
    int64_t nextPresentationTime{AV_NOPTS_VALUE};
    bool draining{};
 };
@@ -748,6 +750,11 @@ VideoExportDecoder OpenVideoExportDecoder(const fs::path &path, AVMediaType medi
       throw std::runtime_error("The export input has no usable stream clock.");
    if (!decode) return result;
 
+   // Export cuts use time from the start of the media, including any delay
+   // between the container start and the selected stream.
+   result.presentationOrigin = result.format->start_time == AV_NOPTS_VALUE
+      ? result.stream->start_time
+      : av_rescale_q(result.format->start_time, AVRational{1, AV_TIME_BASE}, result.stream->time_base);
    const auto *decoder = avcodec_find_decoder(result.stream->codecpar->codec_id);
    if (!decoder) throw std::runtime_error("FFmpeg has no decoder for the export input.");
    result.codec.reset(avcodec_alloc_context3(decoder));
@@ -789,9 +796,11 @@ bool ReadVideoExportFrame(VideoExportDecoder &input, AVPacket &packet,
             frame.pts = frame.best_effort_timestamp;
          if (frame.pts == AV_NOPTS_VALUE) {
             auto start = input.stream->start_time;
-            if (start == AV_NOPTS_VALUE) start = 0;
+            if (start == AV_NOPTS_VALUE)
+               start = input.presentationOrigin == AV_NOPTS_VALUE ? 0 : input.presentationOrigin;
             frame.pts = input.nextPresentationTime == AV_NOPTS_VALUE ? start : input.nextPresentationTime;
          }
+         if (input.presentationOrigin == AV_NOPTS_VALUE) input.presentationOrigin = frame.pts;
          auto step = frame.duration;
          if (step <= 0 && frame.nb_samples > 0 && frame.sample_rate > 0)
             step = av_rescale_q(frame.nb_samples, AVRational{1, frame.sample_rate}, input.stream->time_base);
@@ -800,6 +809,9 @@ bool ReadVideoExportFrame(VideoExportDecoder &input, AVPacket &packet,
          step = std::max<int64_t>(step, 1);
          if (frame.pts <= std::numeric_limits<int64_t>::max() - step)
             input.nextPresentationTime = frame.pts + step;
+         frame.pts = av_sat_sub64(frame.pts, input.presentationOrigin);
+         if (frame.pts == AV_NOPTS_VALUE)
+            throw std::runtime_error("The export input contains an out-of-range presentation timestamp.");
          return true;
       }
       if (decoded == AVERROR_EOF) return false;
@@ -1047,13 +1059,18 @@ bool EncodeVideoExport(const std::vector<fs::path> &inputs, const std::vector<bo
          const auto freeEncoderSettings = finally(std::bind(av_dict_free, &encoderSettings));
          for (size_t index = 2; index + 1 < encoderArguments.size(); index += 2) {
             const auto &key = encoderArguments[index], &value = encoderArguments[index + 1];
-            if ((key == "-crf" || key == "-preset") &&
-                av_dict_set(&encoderSettings, key.c_str() + 1, value.c_str(), 0) < 0)
-               throw std::runtime_error("FFmpeg could not store the requested video quality.");
+            // Pixel format and MP4 codec tag follow the filter and container below.
+            if (key == "-pix_fmt" || key == "-tag:v") continue;
+            const auto *option = key == "-b:v" ? "b" : key.c_str() + 1;
+            if (av_dict_set(&encoderSettings, option, value.c_str(), 0) < 0)
+               throw std::runtime_error("FFmpeg could not store video encoder option " + key + ".");
          }
          if (avcodec_open2(pictureEncoder.get(), encoder, &encoderSettings) < 0 ||
+             av_dict_count(encoderSettings) != 0 ||
              avcodec_parameters_from_context(videoStream->codecpar, pictureEncoder.get()) < 0)
             throw std::runtime_error("FFmpeg could not initialize the selected video encoder.");
+         if (av_dict_set(&videoStream->metadata, "encoder", encoderName.c_str(), 0) < 0)
+            throw std::runtime_error("FFmpeg could not record the selected video encoder.");
          videoStream->time_base = pictureEncoder->time_base;
          videoStream->avg_frame_rate = pictureRate;
          if (pictureEncoder->codec_id == AV_CODEC_ID_HEVC && result.extension() == ".mp4")
@@ -1109,7 +1126,7 @@ bool EncodeVideoExport(const std::vector<fs::path> &inputs, const std::vector<bo
       if (!(ticks < double(std::numeric_limits<int64_t>::max())))
          throw std::runtime_error("The export duration exceeds its stream clock.");
       const auto pictureLimit = static_cast<int64_t>(ticks);
-      bool audioReady{}, pictureReady{}, audioDone{}, pictureDone{};
+      bool audioReady{}, pictureReady{}, audioDone{}, pictureDone{}, hasPicture{};
       while (!audioDone || !pictureDone || audioReady || pictureReady) {
          if (CheckVideoProbeCancellation(&progress)) return false;
          if (!audioDone && !audioReady) {
@@ -1183,8 +1200,10 @@ bool EncodeVideoExport(const std::vector<fs::path> &inputs, const std::vector<bo
             DrainVideoExportEncoder(*output, *videoStream, *pictureEncoder, nextPicture.get(), videoClock, *outputPacket);
             av_frame_unref(nextPicture.get());
          }
+         hasPicture = true;
          pictureReady = false;
       }
+      if (!hasPicture) throw std::runtime_error("The export contains no video frames.");
       if (pictureEncoder)
          DrainVideoExportEncoder(*output, *videoStream, *pictureEncoder, nullptr, videoClock, *outputPacket);
       DrainVideoExportEncoder(*output, *audioStream, *audioEncoder, nullptr, audioClock, *outputPacket);

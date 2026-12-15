@@ -137,7 +137,7 @@ def check_variable_frame_rate_export(client, root, ffmpeg, ffprobe):
     """Vary real frame durations, cut repeatedly, then compare decoded flash/clicks.
 
     A nominal-FPS-only fixture would miss phone recordings with uneven PTS. The
-    source alternates 15 and 40 fps without changing its wall clock or its WAV.
+    source alternates 15 and 40 fps and starts on a nonzero container clock.
     Crop forces the actual editing/export path instead of original-stream copy.
     """
     audio, source = root / "_vfr.wav", root / "_vfr.mp4"
@@ -148,10 +148,11 @@ def check_variable_frame_rate_export(client, root, ffmpeg, ffprobe):
                  "select='if(lt(mod(t,2),1),not(mod(n,8)),not(mod(n,3)))'",
                  "-i", str(audio), "-fps_mode:v", "vfr", "-c:v", "libx264",
                  "-preset", "ultrafast", "-crf", "0", "-video_track_timescale", "120000",
-                 "-c:a", "aac", "-b:a", "256k", "-t", "9", str(source)], timeout=30)
+                 "-c:a", "aac", "-b:a", "256k", "-t", "9", "-output_ts_offset", "12", str(source)], timeout=30)
     frames = json.loads(run_process([ffprobe, "-v", "error", "-select_streams", "v:0",
         "-show_frames", "-show_entries", "frame=best_effort_timestamp_time", "-of", "json", str(source)]))["frames"]
     points = [float(frame["best_effort_timestamp_time"]) for frame in frames]
+    assert points[0] > 11, "Fixture must start on a nonzero container clock."
     deltas = [right - left for left, right in zip(points, points[1:], strict=False)]
     assert min(deltas) < 0.03 and max(deltas) > 0.06, "Fixture must contain genuinely uneven frame timestamps."
     client.file("ImportVideo", source)
