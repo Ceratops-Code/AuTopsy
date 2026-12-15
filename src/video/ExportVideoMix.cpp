@@ -678,7 +678,14 @@ int CheckVideoProbeCancellation(void *opaque)
 std::pair<int, int> ReadVideoStreamDisplaySize(const AVStream &stream)
 {
    const auto &parameters = *stream.codecpar;
-   int width = parameters.width, height = parameters.height;
+   int64_t width = parameters.width, height = parameters.height;
+   // Convert non-square pixels to display dimensions before applying rotation.
+   const auto aspect = stream.sample_aspect_ratio.num > 0 && stream.sample_aspect_ratio.den > 0
+      ? stream.sample_aspect_ratio : parameters.sample_aspect_ratio;
+   if (aspect.num > aspect.den && aspect.den > 0)
+      width = width * aspect.num / aspect.den;
+   if (aspect.den > aspect.num && aspect.num > 0)
+      height = height * aspect.den / aspect.num;
    double rotation{};
    const auto *matrix = av_packet_side_data_get(
       parameters.coded_side_data, parameters.nb_coded_side_data, AV_PKT_DATA_DISPLAYMATRIX);
@@ -692,7 +699,7 @@ std::pair<int, int> ReadVideoStreamDisplaySize(const AVStream &stream)
       std::swap(width, height);
    if (width <= 0 || height <= 0 || width > 65536 || height > 65536)
       throw std::runtime_error("The original video dimensions are outside supported bounds.");
-   return {width, height};
+   return {static_cast<int>(width), static_cast<int>(height)};
 }
 
 template<auto Release>

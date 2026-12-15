@@ -694,9 +694,12 @@ public:
       mPlayer.reset();
    }
 
-   bool Load(const wxString &path, const VideoTimeline::Timeline *saved = nullptr,
-      std::shared_ptr<const VideoPreview::PreparedMedia> rendered = {})
+   bool Load(const wxString &path, const VideoTimeline::Timeline *saved,
+      std::shared_ptr<const VideoPreview::PreparedMedia> rendered = {},
+      const VideoExport::VideoSourcePicture *sourcePicture = nullptr)
    {
+      if (!saved && !sourcePicture)
+         throw std::logic_error("Opening a new video requires its source picture metadata.");
       if (mMedia) {
          mPreviousMedia.push_back(mMedia);
          if (mPreviousMedia.size() > 3) mPreviousMedia.pop_front();
@@ -738,18 +741,10 @@ public:
       const auto state = mPlayer->ReadPlaybackState();
       mSourceHasAudio = mPlayer->HasAudioStream();
       mSourceDuration = state.duration; mSourceFrameRate = state.frameRate;
-      // Capture ORIGINAL display geometry before replacing this decoder's file
-      // with a low-resolution proxy. Rotation is applied by the output, not dw/dh.
-      double width = mPlayer->ReadNumericVideoProperty("video-params/dw"), height = mPlayer->ReadNumericVideoProperty("video-params/dh");
-      if (width <= 0 || height <= 0) { width = mPlayer->ReadNumericVideoProperty("width"); height = mPlayer->ReadNumericVideoProperty("height"); }
-      if (!std::isfinite(width) || !std::isfinite(height) || width < 1 || height < 1 || width > 65536 || height > 65536)
-         throw std::runtime_error("The video has no usable source canvas size.");
-      mSourceWidth = int(std::llround(width)); mSourceHeight = int(std::llround(height));
-      const auto sourceRotation = mPlayer->ReadNumericVideoProperty("video-params/rotate");
-      if (!std::isfinite(sourceRotation) || std::abs(sourceRotation) > 360000)
-         throw std::runtime_error("The video has no usable source rotation.");
-      const auto rotation = int(std::llround(sourceRotation)) % 360;
-      if (rotation == 90 || rotation == 270 || rotation == -90 || rotation == -270) std::swap(mSourceWidth, mSourceHeight);
+      // The container was already read. The player can know the duration
+      // before it has initialized the original picture or the preview surface.
+      mSourceWidth = sourcePicture->width;
+      mSourceHeight = sourcePicture->height;
       const auto profile = VideoPreview::ChoosePreviewQualityProfile(mQuality,
          mSourceWidth, mSourceHeight, mSourceFrameRate);
       mMedia = VideoPreview::PrepareVideoMedia(path, state.duration, profile.lightweight,
@@ -1053,7 +1048,7 @@ bool ImportVideo(const CommandContext &context, const wxString &path, double pro
    try {
        ClipActions::MediaDialogCommandGuard commands;
        const auto picture = VideoExport::ReadVideoSourcePicture(path, &ProjectWindow::Get(project));
-       if (!picture || !candidate->Load(path)) return false;
+       if (!picture || !candidate->Load(path, nullptr, {}, &*picture)) return false;
        const auto mediaDuration = candidate->GetVideoDuration();
        const auto pictureEnd = std::min(picture->end.value_or(mediaDuration), mediaDuration);
        auto timeline = VideoTimeline::CreateVideoTimeline(Utf8(path),
