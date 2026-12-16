@@ -6,6 +6,7 @@ no microphone or personal media is read. Each handler has its own input identity
 """
 import hashlib
 import inspect
+import os
 from pathlib import Path
 from typing import Any
 
@@ -68,9 +69,10 @@ def check_caption_interchange(client, root, ffmpeg, ffprobe, original, audio):
         assert len(caption_rows) == 2 and len({row["track"] for row in caption_rows}) == 1, caption_rows
         captions = caption_rows[0]["track"]
         assert {row["text"] for row in caption_rows} == {"Blue headphones", "שלום עולם"}
-        with_native_dialog(lambda: operate_owned_video_track(client, .5, track=track,
-            gesture="context", menu_path=("Generate Captions...",)), "Generate Captions",
-            lambda windows, dialog: windows.click(windows.button(dialog, "Cancel")), menu_gesture=True)
+        if os.name == "nt":
+            with_native_dialog(lambda: operate_owned_video_track(client, .5, track=track,
+                gesture="context", menu_path=("Generate Captions...",)), "Generate Captions",
+                lambda windows, dialog: windows.click(windows.button(dialog, "Cancel")), menu_gesture=True)
         assert rows() == added, "Cancelling caption options changed the project."
         client.file("ImportCaptions", source, f"Track={track}")
         assert rows() == added, "Repeating the same caption import duplicated its clips."
@@ -98,12 +100,24 @@ def check_caption_interchange(client, root, ffmpeg, ffprobe, original, audio):
         save_reopen(client, root / f"_captions-{repeat}.aup3")
         assert rows() == added and read_audio_project_state(client.data) == audio
         movie = export_picture(client, root, ffmpeg, ffprobe, f"captions-{repeat}", 5)
-        # Observe the encoded size. Halving an eight-pixel fixture font removes
-        # its opaque cores through antialiasing without removing any caption.
-        picture = run_process([ffmpeg, "-v", "error", "-ss", "1", "-i", str(movie), "-frames:v", "1",
-            "-pix_fmt", "rgb24", "-f", "rawvideo", "-"], text=False, timeout=30)
-        assert len(picture) == 320 * 180 * 3
-        assert sum(min(picture[i:i+3]) > 170 for i in range(0, len(picture), 3)) > 5, "Exported captions disappeared."
+        # Compare each cue against the same solid background with no caption.
+        # The glyph height catches half-size text without requiring opaque pixels
+        # from one operating system's antialiasing settings.
+        for without_cue, with_cue in (("0.25", "0.75"), ("4.25", "3.5")):
+            uncaptioned_frame, picture = [
+                run_process([ffmpeg, "-v", "error", "-ss", at, "-i", str(movie), "-frames:v", "1",
+                    "-pix_fmt", "rgb24", "-f", "rawvideo", "-"], text=False, timeout=30)
+                for at in (without_cue, with_cue)
+            ]
+            assert len(picture) == len(uncaptioned_frame) == 320 * 180 * 3
+            glyph = [i // 3 for i in range(0, len(picture), 3)
+                     if sum(picture[i + channel] - uncaptioned_frame[i + channel] > 28 for channel in range(3)) >= 2]
+            assert len(glyph) > 20, (with_cue, "Exported caption has no visible glyphs.", len(glyph),
+                                    max(value - base for value, base in zip(picture, uncaptioned_frame, strict=True)))
+            glyph_rows = [pixel // 320 for pixel in glyph]
+            top, bottom = min(glyph_rows), max(glyph_rows)
+            glyph_height = bottom - top + 1
+            assert 129 <= top <= bottom <= 176 and 4 <= glyph_height <= 12, (with_cue, glyph_height, top, bottom)
         if repeat == 0:
             # Reopen resets history, so remove the caption row through the normal
             # selected-track command before independently repeating the import.

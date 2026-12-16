@@ -4,5 +4,5 @@
 #include "PlanVideoRecording.h"
 class AudacityProject;
 namespace VideoRecording {
-bool RecordVideoInput(AudacityProject &project, const RecordingOptions &options);
+bool RecordVideoAtCursor(AudacityProject &project, const RecordingOptions &options);
 }

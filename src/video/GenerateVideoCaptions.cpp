@@ -118,7 +118,7 @@ SourceRange GetSourceRange(AudacityProject &project, Track *source)
 }
 std::string ReadSubtitle(const wxString &path)
 {
-   const std::filesystem::path native{path.ToStdWstring()};
+   const auto native = std::filesystem::u8path(path.ToStdString(wxConvUTF8));
    if (!std::filesystem::is_regular_file(native) || std::filesystem::file_size(native) > MaximumCaptionFileBytes)
       throw std::runtime_error("Choose a subtitle file smaller than eight MiB.");
    std::ifstream file(native, std::ios::binary);
@@ -184,9 +184,9 @@ void AddCaptionBatch(AudacityProject &project, AuTopsyVideoTrack *parent, const 
       if (!picture) picture = &parent->Timeline().clips.front();
       auto source = VideoTimeline::SourceFor(parent->Timeline(), *picture);
       if (source.width < 2 || source.height < 2) {
-         const auto size = VideoExport::ReadVideoSourcePictureSize(wxString::FromUTF8(source.path), &ProjectWindow::Get(project));
+         const auto size = VideoExport::ReadVideoSourcePicture(wxString::FromUTF8(source.path), &ProjectWindow::Get(project));
          if (!size) throw VideoPreview::PreviewPreparationCancelled{};
-         source.width = size->first; source.height = size->second;
+         source.width = size->width; source.height = size->height;
       }
       const auto canvas = VideoExport::CalculateVideoExportCanvas(source.width, source.height, picture->crop);
       const auto raster = VideoEditing::CalculateVideoTextRasterSize(box, canvas.first, canvas.second);

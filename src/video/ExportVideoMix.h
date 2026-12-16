@@ -13,7 +13,11 @@ void CleanAbandonedWorkspace();
 enum class VideoTool { Encoder, Probe, Transcriber };
 // Uses the existing leased, destination-volume staging and atomic publication.
 void WriteMediaTextFile(const wxString &destination, const std::string &text, bool overwrite);
-std::optional<std::pair<int, int>> ReadVideoSourcePictureSize(const wxString &source, wxWindow *parent);
+struct VideoSourcePicture {
+   int width, height;
+   std::optional<double> end;
+};
+std::optional<VideoSourcePicture> ReadVideoSourcePicture(const wxString &source, wxWindow *parent);
 // Shared bounded child-process adapter. The caller owns its output directory;
 // cancellation returns false and closing AuTopsy terminates the child process.
 bool RunBundledVideoTool(const std::vector<wxString> &arguments, wxWindow *parent,
@@ -21,8 +25,8 @@ bool RunBundledVideoTool(const std::vector<wxString> &arguments, wxWindow *paren
    VideoTool tool = VideoTool::Encoder, size_t maximumOutputBytes = 16384);
 // Recording owns a newly created user media file. Stop closes the container;
 // failure retains nonempty captured media and removes an empty owned output.
-void RecordBundledVideoInput(const std::vector<wxString> &arguments,
-   const wxString &destination, wxWindow *parent);
+void RecordVideoToFile(const std::vector<wxString> &arguments,
+   const wxString &destination, wxWindow *parent, int captureInput);
 bool ExportMix(AudacityProject &project, const VideoTimeline::Timeline &timeline,
    double projectVideoDuration, const wxString &destination, bool overwrite, wxWindow *parent,
    const ExportSettings &settings = {}, double projectAudioStart = 0.0);

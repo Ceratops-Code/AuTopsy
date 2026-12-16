@@ -464,7 +464,7 @@ def decoded_frame_hashes(ffmpeg, path):
     ]
 
 
-def check_video(client, root, ffmpeg, ffprobe):
+def check_video(client, root, ffmpeg, ffprobe, *, playback_clock_required):
     source = root / "source.mp4"
     source_bytes = hashlib.sha256(source.read_bytes()).hexdigest()
     import_children = client.data("GetVideoPreviewInfo")["importMenu"]
@@ -604,10 +604,10 @@ def check_video(client, root, ffmpeg, ffprobe):
     assert hashlib.sha256(source.read_bytes()).hexdigest() == source_bytes
     assert not list(root.glob("_autopsy-video-export-*"))
     client.send("Save")
-    check_video_tracks(client, root, ffmpeg, ffprobe)
+    check_video_tracks(client, root, ffmpeg, ffprobe, playback_clock_required=playback_clock_required)
 
 
-def check_video_tracks(client, root, ffmpeg, ffprobe):
+def check_video_tracks(client, root, ffmpeg, ffprobe, *, playback_clock_required):
     """Exercise native track ownership, mixed sources and shared editing actions."""
     other = root / "other-source.mp4"
     client.file("ImportVideo", other)
@@ -674,33 +674,34 @@ def check_video_tracks(client, root, ffmpeg, ffprobe):
     operate_owned_video_track(client, 1.5, 1.5, track=0, to_track=1)
     assert client.data("GetVideoClips")["clips"] == before
     client.send("MoveVideoClip: Track=1 Id=1 Start=4")
-    # With the soundtrack deleted, Space must still use the native transport
-    # clock, play each source at its edited offset, and cross a black gap.
-    client.send("SelectTime: Start=0 End=6")
-    client.send("DefaultPlayStop")
-    try:
-        time.sleep(5.5)
-    finally:
-        client.send("Stop")
-    report = client.data("GetVideoPreviewInfo")
-    (root / "_playback.json").write_text(json.dumps(report["samples"], indent=2))
-    playing = [sample for sample in report["samples"] if not sample["paused"]]
-    assert {Path(sample["source"]).name for sample in playing} == {
-        "source.mp4",
-        "other-source.mp4",
-    }, report
-    stable = [
-        sample
-        for sample in playing
-        if 1.3 < sample["audioPosition"] < 2.8 or sample["audioPosition"] > 4.3
-    ]
-    assert (
-        len(stable) >= 10
-        and max(
-            abs(sample["position"] - sample["expectedPosition"]) for sample in stable
-        )
-        < 0.2
-    ), report
+    if playback_clock_required:
+        # With the soundtrack deleted, Space must still use the native transport
+        # clock, play each source at its edited offset, and cross a black gap.
+        client.send("SelectTime: Start=0 End=6")
+        client.send("DefaultPlayStop")
+        try:
+            time.sleep(5.5)
+        finally:
+            client.send("Stop")
+        report = client.data("GetVideoPreviewInfo")
+        (root / "_playback.json").write_text(json.dumps(report["samples"], indent=2))
+        playing = [sample for sample in report["samples"] if not sample["paused"]]
+        assert {Path(sample["source"]).name for sample in playing} == {
+            "source.mp4",
+            "other-source.mp4",
+        }, report
+        stable = [
+            sample
+            for sample in playing
+            if 1.3 < sample["audioPosition"] < 2.8 or sample["audioPosition"] > 4.3
+        ]
+        assert (
+            len(stable) >= 10
+            and max(
+                abs(sample["position"] - sample["expectedPosition"]) for sample in stable
+            )
+            < 0.2
+        ), report
     client.send("SelectTime: Start=0 End=0")
     painted_video_tracks(client)
     operate_owned_video_track(client, 1.5, 1.5, track=0, to_track=1)
@@ -791,7 +792,10 @@ def check_video_tracks(client, root, ffmpeg, ffprobe):
     other.rename(offline)
     try:
         client.file("OpenProject2", root / "video.aup3")
-        client.send("FitV")
+        # Eight video tracks exceed the panel height on a smaller display.
+        client.send("FirstTrack")
+        for _ in range(3):
+            client.send("NextTrack")
         time.sleep(0.2)
         rows = client.data("GetVideoPreviewInfo")["videoTrackRows"]
         assert rows[3]["y"] >= 0 and rows[3]["dataWidth"] > 0, rows
@@ -990,6 +994,9 @@ def check_branding(client, root):
 
 def worker(args, root):
     client = ScriptClient()
+    playback_clock_required = os.environ.get("AUTOPSY_TEST_PLAYBACK_CLOCK") != "no-playback-device"
+    if not playback_clock_required:
+        print(f"{args.case}: live playback checks require a playback device on this GitHub Windows runner.", flush=True)
     if args.keep_app_open:
         sessions.require_empty_project(client)
     if args.case == "display-guard":
@@ -1001,13 +1008,13 @@ def worker(args, root):
     elif args.case == "history-view":
         check_history_view(client, root)
     elif args.case == "transport-toolbar":
-        check_transport_toolbar(client, root)
+        check_transport_toolbar(client, root, playback_clock_required=playback_clock_required)
     elif args.case == "preview-navigation":
-        check_preview_navigation(client, root, args.ffmpeg)
+        check_preview_navigation(client, root, args.ffmpeg, playback_clock_required=playback_clock_required)
     elif args.case == "preview-controls":
-        check_preview_controls(client, root)
+        check_preview_controls(client, root, playback_clock_required=playback_clock_required)
     elif args.case == "preview-quality":
-        check_preview_quality(client, root, args.ffmpeg, args.ffprobe)
+        check_preview_quality(client, root, args.ffmpeg, args.ffprobe, playback_clock_required=playback_clock_required)
     elif args.case == "video-cursor":
         check_video_cursor(client, root)
     elif args.case == "product-updates":
@@ -1059,7 +1066,7 @@ def worker(args, root):
     elif args.case == "project-compatibility":
         check_project_compatibility(client, root)
     elif args.case == "video":
-        check_video(client, root, args.ffmpeg, args.ffprobe)
+        check_video(client, root, args.ffmpeg, args.ffprobe, playback_clock_required=playback_clock_required)
     elif args.case in ("video-selection", "video-edges", "video-linked-edges", "video-clipboard", "video-track-menu"):
         check_video_interactions(client, root, args.case)
     elif args.case in ("video-split-edges", "video-linked-split-edges"):
@@ -1067,7 +1074,7 @@ def worker(args, root):
     elif args.case == "video-compound-render":
         check_video_compound_render(client, root, args.ffmpeg)
     elif args.case == "video-transport":
-        check_video_transport(client, root)
+        check_video_transport(client, root, playback_clock_required=playback_clock_required)
     elif args.case in ("video-crop", "video-crop-controls"):
         check_video_crop(client, root, args.ffmpeg, args.ffprobe, controls_only=args.case == "video-crop-controls")
     elif args.case == "video-export-timing":
@@ -1086,7 +1093,7 @@ def worker(args, root):
         check_cursor_recording(client, root, args.ffmpeg)
     elif args.case == "preview-soak":
         from test_preview_controls import check_preview_soak
-        check_preview_soak(client, root)
+        check_preview_soak(client, root, playback_clock_required=playback_clock_required)
     elif args.case == "video-encoder-boundaries":
         from test_video_export_timing import check_video_encoder_boundaries
         check_video_encoder_boundaries(client, root, args.ffmpeg, args.ffprobe)
@@ -1098,7 +1105,8 @@ def worker(args, root):
     elif args.case == "video-clip-mute":
         check_video_clip_mute(client, root, args.ffmpeg, args.ffprobe)
     elif args.case in ("video-speed", "video-speed-storage"):
-        check_video_speed(client, root, args.ffmpeg, args.ffprobe, storage_only=args.case == "video-speed-storage")
+        check_video_speed(client, root, args.ffmpeg, args.ffprobe, storage_only=args.case == "video-speed-storage",
+                          playback_clock_required=playback_clock_required)
     elif args.case in ("video-clip-edits", "video-linked-clip-edits", "video-clip-storage", "video-parent-links"):
         check_video_clip_structure(client, root, args.case == "video-linked-clip-edits", storage_only=args.case == "video-clip-storage", parent_links_only=args.case == "video-parent-links")
     elif args.case == "media":
@@ -1114,37 +1122,37 @@ def worker(args, root):
         assert client.data("GetInfo: Type=Tracks Format=JSON"), (
             "The original soundtrack was not imported."
         )
-        client.send("SelectAll")
-        client.send("SetTrackAudio: Mute=1")
-        client.send("SelectTime: Start=2 End=14")
-        # Batch Play waits for the selection to finish. The normal Space action
-        # starts immediately, allowing performance samples during playback.
-        client.send("DefaultPlayStop")
-        samples = []
-        try:
-            time.sleep(7)
-        finally:
-            client.send("Stop")
-        report = client.data("GetVideoPreviewInfo")
-        samples = report["samples"]
-        assert len(samples) >= 30, report
-        samples = [
-            sample
-            for sample in samples
-            if sample["audioPosition"] > samples[0]["audioPosition"] + 1
-        ]
-        (root / "_playback.json").write_text(json.dumps(samples, indent=2))
-        assert all(not sample["paused"] for sample in samples), samples
-        assert (
-            max(abs(sample["audioPosition"] - sample["position"]) for sample in samples)
-            < 0.2
-        ), samples
-        assert samples[-1]["position"] - samples[0]["position"] > 4, samples
-        assert samples[-1]["droppedFrames"] - samples[0]["droppedFrames"] <= 2, samples
-        assert (
-            samples[-1]["decoderDroppedFrames"] - samples[0]["decoderDroppedFrames"]
-            <= 2
-        ), samples
+        if playback_clock_required:
+            client.send("SelectAll")
+            client.send("SetTrackAudio: Mute=1")
+            client.send("SelectTime: Start=2 End=14")
+            # Batch Play waits for the selection to finish. The normal Space action
+            # starts immediately, allowing performance samples during playback.
+            client.send("DefaultPlayStop")
+            try:
+                time.sleep(7)
+            finally:
+                client.send("Stop")
+            report = client.data("GetVideoPreviewInfo")
+            samples = report["samples"]
+            assert len(samples) >= 30, report
+            samples = [
+                sample
+                for sample in samples
+                if sample["audioPosition"] > samples[0]["audioPosition"] + 1
+            ]
+            (root / "_playback.json").write_text(json.dumps(samples, indent=2))
+            assert all(not sample["paused"] for sample in samples), samples
+            assert (
+                max(abs(sample["audioPosition"] - sample["position"]) for sample in samples)
+                < 0.2
+            ), samples
+            assert samples[-1]["position"] - samples[0]["position"] > 4, samples
+            assert samples[-1]["droppedFrames"] - samples[0]["droppedFrames"] <= 2, samples
+            assert (
+                samples[-1]["decoderDroppedFrames"] - samples[0]["decoderDroppedFrames"]
+                <= 2
+            ), samples
         save_reopen(client, root / "preview.aup3")
         assert ready_video_preview(client)["lightweight"]
         client.send("Save")
@@ -1379,6 +1387,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--executable", type=Path)
     parser.add_argument("--work-root", type=Path)
+    parser.add_argument("--installed", action="store_true",
+                        help="Record acceptance for an installed app separately from a build.")
     selection = parser.add_mutually_exclusive_group(required=True)
     selection.add_argument("--case", choices=(*sessions.NATIVE_CASES, *sessions.MODULE_REGISTERED_NATIVE_CASES,
                                              *sessions.RECORDING_CASES, "display-policy", "worker-lifecycle"))
@@ -1394,6 +1404,8 @@ def main():
     )
     parser.add_argument("--ffmpeg", default="")
     parser.add_argument("--ffprobe", default="")
+    parser.add_argument("--native-platform", choices=("windows", "ubuntu"), default="windows",
+                        help="Target platform when listing registered native cases.")
     parser.add_argument("--worker", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--keep-app-open", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--recording-storage-recovery", action="store_true", help=argparse.SUPPRESS)
@@ -1418,7 +1430,8 @@ def main():
     if args.list_native_cases:
         if set(sessions.NATIVE_CASES) & set(sessions.MODULE_REGISTERED_NATIVE_CASES) or len(sessions.NATIVE_CASES) != len(set(sessions.NATIVE_CASES)):
             parser.error("Native cases need different registration owners and unique central names.")
-        cases = (*sessions.NATIVE_CASES, *(sessions.RECORDING_CASES if os.environ.get("AUTOPSY_TEST_RECORDING_DEVICE") else ()))
+        cases = (sessions.UBUNTU_NATIVE_CASES if args.native_platform == "ubuntu" else
+                 (*sessions.NATIVE_CASES, *(sessions.RECORDING_CASES if os.environ.get("AUTOPSY_TEST_RECORDING_DEVICE") else ())))
         print(";".join(cases))
         return
     if args.case == "preview-soak":

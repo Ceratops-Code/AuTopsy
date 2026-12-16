@@ -626,7 +626,7 @@ class SelectionTests(unittest.TestCase):
                              ("src/clip-groups/ApplyRippleDeletion.cpp", "linked-ripple-delete"),
                              ("src/video/ChooseVideoExport.cpp", "video-range-export")):
             self.assertIn("fork-" + case, runner.select_installer_tests([source], catalogue))
-        self.assertEqual(set(runner.select_installer_tests(["scripts/build/windows/build_video_installer.py"], catalogue)), baseline)
+        self.assertEqual(set(runner.select_installer_tests(["scripts/build/build_video_installer.py"], catalogue)), baseline)
         for paths, extra, unknown in ((["src/video/NewOperation.cpp"], None, False),
                                       ([], "does-not-exist", False), ([], None, True)):
             with self.subTest(paths=paths, extra=extra, unknown=unknown), self.assertRaises(RuntimeError):
@@ -811,7 +811,16 @@ class SelectionTests(unittest.TestCase):
     def test_shared_headers_and_test_runtime_expand_only_declared_scope(self) -> None:
         self.assertEqual(self.names(["src/video/EditVideoTimeline.h"]),
                          {"video-playback", "video-edits", "video-composition", "video-captions"})
-        self.assertEqual(self.names(["scripts/uv.lock"]), {group.name for group in runner.GROUPS})
+        installer = "fork-installer-build"
+        shared_checks = {group.name for group in runner.GROUPS} - {installer}
+        for host, installer_checks in (("win32", {installer}), ("linux", set())):
+            with self.subTest(host=host), patch.object(runner.sys, "platform", host):
+                for _ in range(2):
+                    self.assertEqual(self.names(["scripts/build/build_video_installer.py"]),
+                                     {"fork-installer-download"} | installer_checks)
+                    self.assertEqual(self.names(["scripts/uv.lock"]), shared_checks | installer_checks)
+                    self.assertEqual({group.name for group in runner.select_groups([], all_checks=True)[0]},
+                                     shared_checks | installer_checks)
         self.assertEqual(self.names(["README.md", "docs/design.md"]), set())
 
     def test_runner_changes_select_its_own_tests_without_retesting_unchanged_models(self) -> None:
@@ -861,16 +870,17 @@ class SelectionTests(unittest.TestCase):
             self.assertEqual(native, [path])
 
     def test_unknown_owned_executable_input_requires_a_scope_decision(self) -> None:
-        self.assertEqual(self.names([".ceratops/sdlc/sdlc.yml"]),
-                         {group.name for group in runner.GROUPS})
+        expected = {group.name for group in runner.GROUPS}
+        if sys.platform != "win32":
+            expected.remove("fork-installer-build")
+        self.assertEqual(self.names([".ceratops/sdlc/sdlc.yml"]), expected)
         for path in ("scripts/new_operation.py", "src/video/NewVideoOperation.cpp",
                      "src/video/ShowVideoNewFeature.h", "src/clip-groups/ChangeClipLinks.cpp",
                      "src/video/new-fixture.json"):
             with self.subTest(path=path):
                 with self.assertRaisesRegex(RuntimeError, "No portable check owns"):
                     self.names([path])
-        self.assertEqual(self.names(["scripts/new_operation.py"], True),
-                         {group.name for group in runner.GROUPS})
+        self.assertEqual(self.names(["scripts/new_operation.py"], True), expected)
 
     def test_native_impact_is_explicit_and_does_not_claim_desktop_acceptance(self) -> None:
         for path in ("src/tracks/ui/AffordanceHandle.cpp", "src/export/ExportAudioDialog.cpp"):

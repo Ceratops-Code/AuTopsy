@@ -203,7 +203,7 @@ to configure AuTopsy.
    ```text
    $ cd Debug/bin
    $ mkdir "Portable Settings"
-   $ ./audacity
+   $ ./autopsy
    ```
 
 5. Installing AuTopsy
@@ -212,6 +212,23 @@ to configure AuTopsy.
    $ cd <build directory>
    $ sudo make install
    ```
+
+### Ubuntu 24.04 installer
+
+Download the `AuTopsy-Ubuntu-24.04-amd64` artifact from a completed GitHub Actions run and extract the `.deb` from it. In the directory containing the package, run:
+
+```sh
+sudo apt install ./autopsy-editor_*_amd64.deb
+autopsy-editor
+```
+
+The application appears as AuTopsy in the desktop menu. The `autopsy-editor` package and command let it coexist with Ubuntu's `autopsy` forensic tool and with Audacity. The package uses Ubuntu's libmpv and PulseAudio client libraries. The editor opens in Xorg and Wayland sessions. For Wayland screen or window recording, choose **Screen or window**, choose a new recording filename, then select what to share in Ubuntu's picker. In an Xorg session, choose a display in AuTopsy's recording dialog. Choosing **AuTopsy window** records the editor's own window in either session. The Wayland screen-sharing bridge uses Ubuntu's libportal, PipeWire and GStreamer packages.
+
+Local Ceratops promotion handles the Windows installer. The GitHub Actions workflow `validate.yml` owns the Ubuntu installer and its qualification. Both platforms use `scripts/build/build_video_installer.py` and a disposable `_installer-build` directory. The hosted Ubuntu builder writes the `.deb` into the `ubuntu-installer` package slot in the runner checkout's shared Git directory. GitHub makes the tested package available for 14 days.
+
+Before merging a release PR from `release/local` to `main`, require both Ubuntu jobs on the current PR revision to pass: **Ubuntu 24.04 x64 installer and media checks** and **Ubuntu 24.04 Wayland screen recording**. Use the artifact from that PR run.
+
+The Ubuntu installer job installs the `.deb` and opens the editor on a private Xorg display. A second job, `test-ubuntu-wayland`, installs the same uploaded package in a private GNOME Wayland desktop. It checks that dismissing the picker leaves no file and that **Stop and Add** inserts a playable recording at the edit cursor. The installer job imports real media files and checks exported MP4 and MKV streams, audio and picture timing, variable frame rates, and the supported encoder presets. The hosted Windows installer job also installs its candidate and runs the same audio-import and video-export timing check before uploading the installer. On both platforms video export calls Conan's FFmpeg libraries directly. The installers also include the FFmpeg and FFprobe commands used for media preparation, relinking, recording, and the test fixtures.
 
 ## Advanced
 
@@ -355,31 +372,29 @@ or copy the VST3 SDK to `vst3sdk` directory in the AuTopsy source tree.
 
 Pass `-Daudacity_use_vst3sdk=system` to CMake. CMake will build the SDK during the configuration.
 
-## Video tracks (Windows fork)
+## Building video support on Windows
 
 The video module is opt-in, so the base build does not require video SDKs.
-The configuration below enables the AuTopsy video features explicitly.
+The configuration below enables the AuTopsy video features explicitly. The
+[Ubuntu package](#ubuntu-2404-installer) enables the same feature at build time.
 
 Use the C++ workload and Windows SDK from Visual Studio 2022, and an extracted
 64-bit libmpv development package matching the build architecture. The package
 must contain include/mpv/client.h and libmpv-2.dll at its top level.
 Windows package links are listed on [mpv's installation page](https://mpv.io/installation/).
-Also provide the Windows x64 FFmpeg 8.1 GPL shared runtime, including libx264,
-libx265 and libsvtav1 encoders, available from
-[FFmpeg-Builds](https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases).
-The automated builder pins a monthly archive and its checksum; upstream retains
-monthly builds for two years, while ordinary daily builds expire after fourteen
-days. Refresh that pin before its retention window ends.
-Keep ffmpeg.exe, ffprobe.exe, avformat-62.dll, avcodec-62.dll, avutil-60.dll,
-swresample-6.dll, swscale-9.dll, avfilter-11.dll, avdevice-62.dll, and the
-distribution's LICENSE.txt together in the selected runtime directory.
-The command-line encoder and picture probe ship beside AuTopsy and run without a
-console window. libmpv requires the C numeric runtime locale; Windows language
+The video build uses the shared FFmpeg package selected in `conan/conanfile.py`.
+Conan resolves that package and its dependencies through ConanCenter and stages
+its Windows runtime beside AuTopsy. Export uses the FFmpeg libraries for
+probing, filtering, encoding and writing the final container. Relinking, crop
+previews, capture and media tests still use the packaged command-line tools.
+Conan also supplies the Windows Vulkan loader used by libmpv. The installer
+includes it and its license with the rest of the video runtime.
+libmpv requires the C numeric runtime locale; Windows language
 setup keeps that locale stable after capturing the regional display separator.
 
 Configure the normal AuTopsy build with these additional options:
 
-    cmake -S . -B _build -G "Visual Studio 17 2022" -A x64 -Daudacity_has_tests=ON -Daudacity_has_video_preview=ON -Daudacity_video_mpv_sdk="<extracted-mpv-sdk>" -Daudacity_video_ffmpeg_runtime="<ffmpeg-runtime>"
+    cmake -S . -B _build -G "Visual Studio 17 2022" -A x64 -Daudacity_has_tests=ON -Dautopsy_has_video=ON -Daudacity_video_mpv_sdk="<extracted-mpv-sdk>"
     cmake --build _build --config Release --parallel 4
     ctest --test-dir _build -C Release -R "^(video-playback|video-timeline|fork-groups|fork-tracks|fork-video|fork-media|fork-preview)$" --output-on-failure
     cmake -S . -B _build -DINNO_SETUP_COMPILER="<Inno-Setup-6.7.3>/ISCC.exe"
@@ -402,12 +417,11 @@ It publishes completed installers atomically in `_build/package`, with a content
 ID in each filename, and retains the current installer and at most two older
 ones per architecture. Its private pending copy is removed at the next build.
 A process lock prevents simultaneous packaging from removing live staging files.
-Set audacity_has_video_preview=OFF to build without the video feature or SDKs.
+Set autopsy_has_video=OFF to build without the video feature or SDKs.
 The inherited binary updater is excluded from AuTopsy builds; its service offers
 upstream releases rather than AuTopsy builds. Product help and feedback link to
 this fork's repository. Upstream source updates use the manual process in README.md.
-The preview code is currently Windows-only; other platforms keep their existing
-build behavior. The transport CTest case covers transport ownership, repeated
+The transport CTest case covers transport ownership, repeated
 calls, interruptions before and after each player command, asynchronous seeks,
 loop boundaries, frame quantization, and invalid clock values.
 The timeline case exercises the owned value model without a host editor.
@@ -576,14 +590,11 @@ worker before project storage closes. Error text is one replaceable in-memory
 value, removed on the next successful result. Saved grouping metadata belongs
 only to the project's optional XML attributes/header.
 
-The SDK remains at the caller-selected path and is read during the build.
-CMake owns the single current libmpv-2.dll, the seven named FFmpeg DLLs,
-ffmpeg.exe, ffprobe.exe and
-FFmpeg-LICENSE.txt beside the built executable. It
-copies these files on every app build, restoring missing files and replacing
-them when building with another SDK or compatible FFmpeg package. Build outputs belong to the chosen
-build directory; no version copies or recovery checkpoints are created by this
-feature. The decoder reads the selected video without writing player
+The libmpv SDK remains at the caller-selected path. CMake refreshes
+`libmpv-2.dll` beside the executable on every build. Conan's dependency setup
+stages the FFmpeg DLLs, `ffmpeg.exe`, `ffprobe.exe`, and `FFmpeg-LICENSE.txt`
+in the same runtime directory. These files belong to the current build.
+The decoder reads the selected video without writing player
 configuration, logs or cache files. Native video tracks own their per-clip source
 references and timing in the existing .aup3 XML storage. No media copy or separate
 database is introduced. Soundtrack audio uses the existing project audio storage,
@@ -604,7 +615,7 @@ with any distributed build, alongside AuTopsy's existing license material.
 
 Run the same repository-owned builder used by the GitHub-hosted Windows job:
 
-    uv run --project scripts --locked python scripts/build/windows/build_video_installer.py
+    uv run --project scripts --locked python scripts/build/build_video_installer.py
 
 Install Visual Studio 2022's C++ workload and Inno Setup 6 first. Use
 `--inno-compiler` for a nondefault compiler location. The builder uses CMake's
@@ -631,15 +642,21 @@ retention when it runs. The builder returns the artifact directory, filename,
 SHA-256 and build details as one JSON document on stdout. Failures report
 child command details on stderr before scratch is removed.
 
-GitHub's `Validate` workflow builds on `windows-2022` when manually
-dispatched with **Build the unsigned Windows installer after the checks**
-enabled (the default). Pull requests run the repository's two platform health checks.
-Disable that input to run the checks and tests without building an installer.
+GitHub's `Validate` workflow builds the Windows installer on `windows-2022`
+for pull requests targeting `main`. Development pushes to `codex/**` run
+the repository checks. Manual runs also build the Windows installer by default.
+Disable **Build the unsigned Windows installer after the checks** to omit that
+installer from a manual run.
 For example, run
 `gh workflow run validate.yml --ref release/local -f build_installer=false`.
 Its repository checks precede the installer job. The builder runs its native
 project-compatibility case before packaging, against pinned portable Audacity
-consumers. The workflow saves the build’s JSON stdout for upload with its
+consumers. On a GitHub-hosted Windows runner, the preview, retiming, navigation,
+transport, and playback soak tests omit their live playback steps only when
+Windows reports zero playback devices. Editing, rendering, stopped controls, loop
+settings, and project save and reopen checks still run in their respective cases.
+Each receipt records the playback coverage. Local release qualification runs all
+playback checks. The workflow saves the build’s JSON stdout for upload with its
 unsigned installer. Both files are retained for 14 days.
 Signing is a separate service approval and is not claimed by this job.
 
@@ -664,8 +681,8 @@ settings; selecting a package for publication does not schedule desktop tests.
 Every new installer runs `fork-fixtures` after compilation and before packaging,
 without opening AuTopsy. The reported build data records its result and source
 revision. Ceratops reuses accepted builds through its package receipts.
-Portable model and installer-producer tests run in the repository test operation;
-source-only CI does not require an already-built Windows application.
+The repository test operation runs shared model tests on both hosts and includes
+the installer-producer tests on Windows. The checks use source and fixtures.
 The package build operation declares CMake, CTest and the Windows Inno Setup
 compiler (`ISCC.exe`) alongside `uv`. `scripts/pyproject.toml` and `scripts/uv.lock`
 supply the pinned CMake/CTest environment through `uv`; the builder discovers ISCC on PATH or in the standard

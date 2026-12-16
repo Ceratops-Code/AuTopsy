@@ -226,7 +226,7 @@ deliverables:
       # CMake builds the inherited audio engine and owned extensions together.
       # Keep product/packaging inputs explicit; repository metadata is not payload.
       root-dir: src
-      additional-source-files: &windows-product-inputs
+      additional-source-files: &installer-product-inputs
         - CMakeLists.txt
         - CMakePresets.json
         - LICENSE.txt
@@ -246,7 +246,8 @@ deliverables:
         - resources/**
         - tests/journals/**
         - win/**
-        - scripts/build/windows/build_video_installer.py
+        - linux/**
+        - scripts/build/build_video_installer.py
         - scripts/build/windows/PfxSign.cmake
         - scripts/build/windows/PfxSign.ps1
         - scripts/pyproject.toml
@@ -277,7 +278,7 @@ deliverables:
                 - scripts
                 - --locked
                 - python
-                - scripts/build/windows/build_video_installer.py
+                - scripts/build/build_video_installer.py
                 - --version
                 - '{version}'
                 - --artifact-directory
@@ -295,7 +296,7 @@ deliverables:
                 - scripts
                 - --locked
                 - python
-                - scripts/build/windows/build_video_installer.py
+                - scripts/build/build_video_installer.py
                 - --publish-installer
                 - --accepted-artifacts
                 - '{artifacts}'
@@ -305,7 +306,7 @@ deliverables:
         file: resources/autopsy-release.json
         field: version
       root-dir: src
-      additional-source-files: *windows-product-inputs
+      additional-source-files: *installer-product-inputs
       manifest: win/Inno_Setup_Wizard/audacity.iss.in
       build-after:
         - deliverables.packages.windows-installer
@@ -326,5 +327,5 @@ deliverables:
           requires:
             tools: [uv]
           steps:
-            - run: [uv, run, --project, scripts, --locked, python, scripts/build/windows/build_video_installer.py,
+            - run: [uv, run, --project, scripts, --locked, python, scripts/build/build_video_installer.py,
                     --install-accepted, --accepted-artifacts, '{artifacts}']

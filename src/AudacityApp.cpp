@@ -16,6 +16,7 @@ It handles initialization and termination by subclassing wxApp.
 *//*******************************************************************/
 #include "AudacityApp.h"
 #include <cstdio>
+#include <cstring>
 
 #if 0
 // This may be used to debug memory leaks.
@@ -902,13 +903,18 @@ int main(int argc, char *argv[])
 
 #elif defined(__WXGTK__) && defined(NDEBUG)
 
-// Specially define main() for Linux debug
+// Linux release builds discard GUI diagnostic output.
 
 IMPLEMENT_APP_NO_MAIN(AudacityApp)
 IMPLEMENT_WX_THEME_SUPPORT
 
 int main(int argc, char *argv[])
 {
+   // Report the version before redirecting stdout or starting the GUI.
+   if (argc == 2 && (std::strcmp(argv[1], "--version") == 0 || std::strcmp(argv[1], "-v") == 0)) {
+      std::printf("AuTopsy v%ls\n", AUDACITY_VERSION_STRING);
+      return 0;
+   }
    CommandLineArgs::argc = argc;
    CommandLineArgs::argv = argv;
 
@@ -927,7 +933,7 @@ int main(int argc, char *argv[])
 
 #elif defined(__WXGTK__)
 
-// Linux release build
+// Linux debug build
 
 wxIMPLEMENT_WX_THEME_SUPPORT
 int main(int argc, char *argv[])
@@ -1451,7 +1457,11 @@ void AudacityApp::OnInit0()
                        "widget_class \"*GtkCombo*\" style \"audacity\"");
 #endif
 
+#if defined(AUTOPSY_UBUNTU_PACKAGE)
+   wxTheApp->SetAppName(wxString::FromUTF8(AUDACITY_NAME));
+#else
    wxTheApp->SetAppName(AppName);
+#endif
    // Explicitly set since OSX will use it for the "Quit" menu item
    wxTheApp->SetAppDisplayName(AppName);
    wxTheApp->SetVendorName(AppName);
@@ -2019,9 +2029,19 @@ bool AudacityApp::CreateSingleInstanceChecker(const wxString &dir)
       auto root = wxFileName::DirName(testRoot); root.MakeAbsolute();
       wxFFile marker(settings.GetPathWithSep() + "_autopsy_tests", "rb");
       wxString owner;
-      if (!settings.SameAs(portable) || !marker.IsOpened() || !marker.ReadAll(&owner) || owner != testRoot ||
-          !temporary.GetPathWithSep().Lower().StartsWith(root.GetPathWithSep().Lower())) {
-         std::fprintf(stderr, "AuTopsy behavior tests require their owned portable profile and private audio directory.\n");
+      bool ownedSettings = settings.SameAs(portable);
+      auto temporaryPath = temporary.GetPathWithSep();
+      auto rootPath = root.GetPathWithSep();
+#if defined(__WXGTK__)
+      // Installed tests use a marked XDG data directory under the private case root.
+      ownedSettings = ownedSettings || settings.GetPathWithSep().StartsWith(rootPath);
+#else
+      temporaryPath.MakeLower();
+      rootPath.MakeLower();
+#endif
+      if (!ownedSettings || !marker.IsOpened() || !marker.ReadAll(&owner) || owner != testRoot ||
+          !temporaryPath.StartsWith(rootPath)) {
+         std::fprintf(stderr, "AuTopsy behavior tests require their owned profile and private audio directory.\n");
          return false;
       }
       name = wxString::Format("autopsy-behavior-tests-lock-%s", wxGetUserId());

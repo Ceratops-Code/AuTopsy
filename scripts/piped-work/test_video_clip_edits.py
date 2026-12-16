@@ -417,7 +417,7 @@ def check_video_crop(client, root, ffmpeg, ffprobe, controls_only=False):
     client.file("SaveProject2", root / "_crop-state.aup3")
 
 
-def check_video_speed(client, root, ffmpeg, ffprobe, storage_only=False):
+def check_video_speed(client, root, ffmpeg, ffprobe, storage_only=False, *, playback_clock_required=True):
     """Retiming is one native edit across linked media, storage and rendering."""
     client.file("ImportVideo", root / "source.mp4")
     video = clip_rows(client)[0]
@@ -461,18 +461,22 @@ def check_video_speed(client, root, ffmpeg, ffprobe, storage_only=False):
         check_speed(1)
         client.send("Redo")
         check_speed(2)
-        client.send("SelectTime: Start=0 End=0")
-        info, buttons = owned_preview_controls(client)
-        press_preview_button(buttons["play"])
-        wait_for_native_state(lambda info=info: preview_project_seconds(int(info["previewStatusHandle"])) > 0.65,
-                              "retimed preview advancing on the project clock")
-        press_preview_button(buttons["stop"])
-        samples = [row for row in client.data("GetVideoPreviewInfo")["samples"] if row["audioPosition"] > 0.2]
-        assert len(samples) >= 3, samples
-        assert all(abs(row["speed"] - 2) < 0.001 for row in samples), samples
-        assert max(abs(row["position"] - row["expectedPosition"]) for row in samples) < 0.15, samples
+        if playback_clock_required:
+            client.send("SelectTime: Start=0 End=0")
+            info, buttons = owned_preview_controls(client)
+            press_preview_button(buttons["play"])
+            wait_for_native_state(lambda info=info: preview_project_seconds(int(info["previewStatusHandle"])) > 0.65,
+                                  "retimed preview advancing on the project clock")
+            press_preview_button(buttons["stop"])
+            samples = [row for row in client.data("GetVideoPreviewInfo")["samples"] if row["audioPosition"] > 0.2]
+            assert len(samples) >= 3, samples
+            assert all(abs(row["speed"] - 2) < 0.001 for row in samples), samples
+            assert max(abs(row["position"] - row["expectedPosition"]) for row in samples) < 0.15, samples
         change(1)
         check_speed(1)
+
+    if not playback_clock_required:
+        print("Live audio-clock check unavailable: this hosted Windows runner has no playback device.", flush=True)
 
     # A separately copied soundtrack piece blocks expansion. Rejection must
     # leave both media types untouched and must not create an Undo entry.

@@ -593,18 +593,20 @@ def check_video_clip_export(client, root, ffmpeg, ffprobe):
     client.send("Split")
     client.send("FitInWindow")
     client.send("FitV")
-    output = root / "_exported-clip.mp4"
+    output = root / "source-clip.mp4"
 
     def export_menu():
         operate_owned_video_track(client, 3, track=0, gesture="context", menu_path=("Export Clip...",))
 
-    def save_file(windows, dialog):
-        fields = [h for h in windows.windows(dialog) if windows.kind(h) == "Edit" and windows.visible(h)]
-        assert len(fields) == 1, [(windows.kind(h), windows.caption(h)) for h in windows.windows(dialog)]
-        windows.text(fields[0], output)
-        windows.click(windows.button(dialog, "Save"))
-
     def export_dialogs():
+        def save_file(windows, dialog):
+            # The native save dialog owns its default filename. The committed
+            # file in this isolated project folder proves which name it used.
+            # Save sends a synchronous Windows message. Watch for settings
+            # only once that message is ready, after the first dialog opens.
+            worker.start()
+            windows.click(windows.button(dialog, "Save"))
+
         for commit in (False, True):
             errors = []
 
@@ -620,14 +622,19 @@ def check_video_clip_export(client, root, ffmpeg, ffprobe):
                     errors.append(error)
 
             worker = threading.Thread(target=handle_settings, daemon=True)
-            worker.start()
             with_native_dialog(export_menu, "Export Video Clip with Audio Mix", save_file, menu_gesture=True)
             worker.join(timeout=20)
             assert not worker.is_alive()
             if errors:
                 raise errors[0]
             if commit:
-                wait_for_native_state(lambda: output.is_file(), "video clip export committed")
+                # The settings dialog closes before the exporter writes and
+                # atomically publishes the requested movie.
+                try:
+                    wait_for_native_state(lambda: output.is_file(), f"video clip export committed to {output.name}")
+                except AssertionError as error:
+                    movies = sorted(path.name for path in root.glob("*.mp4"))
+                    raise AssertionError(f"{error}\nMovies in the test project folder: {movies}") from error
             else:
                 assert not output.exists()
 
@@ -648,13 +655,13 @@ def check_video_clip_export(client, root, ffmpeg, ffprobe):
                             for index, value in enumerate(sample))) / len(sample)
         assert magnitude > 0.012, (frequency, magnitude)
     expected_video = next(stream for stream in metadata["streams"] if stream["codec_type"] == "video")
+    output.unlink()
     clip_id = next(row["id"] for row in client.data("GetVideoClips")["clips"] if row["track"] == 0 and row["start"] == 2)
     client.send(f'SetVideoClipMute: Track=0 Id="{clip_id}" Muted=1')
     source, offline = root / "source.mp4", root / "_offline-source.mp4"
     source.replace(offline)
     try:
-        for repeat in range(2):
-            output = root / f"_exported-muted-clip-{repeat}.mp4"
+        for _ in range(2):
             export_dialogs()
             hidden = json.loads(run_process([ffprobe, "-v", "error", "-show_format", "-show_streams", "-of", "json", str(output)], timeout=30))
             video = next(stream for stream in hidden["streams"] if stream["codec_type"] == "video")
@@ -678,6 +685,8 @@ def check_edit_cursor_line(client, root, ffmpeg):
     client.file("ImportVideo", root / "source.mp4")
     client.file("Import2", root / "tone-b.wav")
     client.send("FitInWindow")
+    # Import scrolls to the new audio track on smaller displays.
+    client.send("FirstTrack")
     windows = ClipDialogWindows()
     user = windows.api
     user.SetWindowPos.argtypes = [w.HWND, w.HWND, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, w.UINT]

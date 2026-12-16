@@ -80,6 +80,17 @@ TEST_CASE("Screen recording preserves negative display coordinates and window id
    REQUIRE(Value(PrepareVideoRecordingArguments(options), "-i") == "hwnd=123456789");
    options.window = 0;
    REQUIRE_THROWS(PrepareVideoRecordingArguments(options));
+
+   options.backend = CaptureBackend::LinuxWayland;
+   options.source = SourceKind::Screen;
+   options.region = {};
+   const auto portal = PrepareVideoRecordingArguments(options);
+   REQUIRE(Value(portal, "-f") == "matroska");
+   REQUIRE(Value(portal, "-i") == "pipe:0");
+   REQUIRE(Value(portal, "-isync") == "0");
+   REQUIRE(std::find(portal.begin(), portal.end(), "pulse") != portal.end());
+   REQUIRE(std::find(portal.begin(), portal.end(), "x11grab") == portal.end());
+   REQUIRE(std::find(portal.begin(), portal.end(), "gdigrab") == portal.end());
 }
 
 TEST_CASE("Recording rejects unusable requests before creating media or invoking devices") {

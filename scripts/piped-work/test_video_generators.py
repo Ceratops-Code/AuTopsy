@@ -13,7 +13,7 @@ from run_fork_test_harness import (
     capture_owned_project, operate_owned_video_track, painted_video_tracks,
     ready_video_preview, run_process, save_reopen,
 )
-from test_clip_actions import with_native_dialog
+from test_clip_actions import ClipDialogWindows, with_native_dialog
 from test_video_captions import CAPTION_CASES, check_video_caption
 from test_video_transport import expect_preview_crop_pixels
 
@@ -48,27 +48,41 @@ def colour_at(ffmpeg, path, at):
         "blue" if blue > 180 and red < 60 and green < 60 else (red, green, blue)))
 
 
-def expect_timeline_colours(client, root, ffmpeg, expected):
-    """Read the owned pane's filmstrip pixels, independent of preview/export."""
+def expect_timeline_colours(client, root, ffmpeg, track, expected):
+    """Read the edited track's filmstrip pixels in the owned project window."""
     client.send("FitInWindow")
     info = painted_video_tracks(client)
+    row = next(row for row in info["videoTrackRows"] if row["index"] == track)
+    panel = int(info["videoTrackPanelHandle"])
+    windows = ClipDialogWindows()
+    _, panel_top, _, panel_bottom = windows.bounds(panel)
+    _, window_top, _, window_bottom = windows.bounds(windows.api.GetAncestor(panel, 2))
+    panel_height = info["videoTrackPanelHeight"]
+    row_top = max(0, row["dataTop"])
+    row_bottom = min(panel_height, row["dataTop"] + row["height"])
+    assert row_top < row_bottom, row
+    panel_scale = (panel_bottom - panel_top) / panel_height
+    image_scale = 600 / (window_bottom - window_top)
+    first_row = round((panel_top - window_top + row_top * panel_scale) * image_scale)
+    last_row = round((panel_top - window_top + row_bottom * panel_scale) * image_scale)
+    assert 0 <= first_row < last_row <= 600, (row, first_row, last_row)
     path = root / "_filmstrip.png"
-    capture_owned_project(int(info["videoTrackPanelHandle"]), path)
+    capture_owned_project(panel, path)
     rgb = run_process([ffmpeg, "-v", "error", "-i", str(path), "-vf", "scale=800:600",
         "-frames:v", "1", "-pix_fmt", "rgb24", "-f", "rawvideo", "-"], text=False, timeout=30)
     assert len(rgb) == 800 * 600 * 3
     best: list[str] = []
-    for y in range(600):
-        row: list[str] = []
+    for y in range(first_row, last_row):
+        row_colours: list[str] = []
         for x in range(800):
             r, g, b = rgb[(y * 800 + x) * 3:(y * 800 + x) * 3 + 3]
             colour = "red" if r > 180 and g < 60 and b < 60 else (
                 "green" if g > 180 and r < 60 and b < 60 else (
                 "blue" if b > 180 and r < 60 and g < 60 else None))
             if colour:
-                row.append(colour)
-        if len(row) > len(best):
-            best = row
+                row_colours.append(colour)
+        if len(row_colours) > len(best):
+            best = row_colours
     observed = [colour for i, colour in enumerate(best) if i == 0 or colour != best[i-1]]
     assert len(best) > 100 and observed == expected, (observed, expected, path)
     path.unlink()
@@ -124,7 +138,7 @@ def check_video_generator(client, root, ffmpeg, ffprobe, case):
             client.send(invalid, success=False)
             assert client.data("GetVideoClips")["clips"] == after
     if case != "video-repeat":
-        expect_timeline_colours(client, root, ffmpeg,
+        expect_timeline_colours(client, root, ffmpeg, track,
             ["green", "blue", "red"] if case == "video-reverse" else ["blue"])
     outputs = []
     for repeat in range(2):
@@ -155,13 +169,14 @@ def check_video_generator(client, root, ffmpeg, ffprobe, case):
         assert client.data("GetVideoClips")["clips"] == after
         assert read_audio_project_state(client.data) == audio
     client.send("SelectTime: Start=0.25 End=0.25")
+    client.send("ShowVideoPreview")
     ready_video_preview(client)
     expect_preview_crop_pixels(client, root, ffmpeg, {"green" if case == "video-reverse" else "blue" if case == "video-freeze" else "red"})
     save_reopen(client, root / f"_{case}.aup3")
     assert client.data("GetVideoClips")["clips"] == after
     assert read_audio_project_state(client.data) == audio
     if case != "video-repeat":
-        expect_timeline_colours(client, root, ffmpeg,
+        expect_timeline_colours(client, root, ffmpeg, track,
             ["green", "blue", "red"] if case == "video-reverse" else ["blue"])
     reopened = export_picture(client, root, ffmpeg, ffprobe, f"{case}-reopened", seconds)
     assert decoded_picture(ffmpeg, reopened, .25) == outputs[0]
@@ -353,7 +368,8 @@ def check_video_pictures(client, root, ffmpeg, ffprobe, original, audio):
     run_process([ffmpeg, "-v", "error", "-nostdin", "-n", "-f", "lavfi", "-i",
         "color=blue:s=320x180", "-frames:v", "1", "-threads", "1", str(image)], timeout=30)
     client.file("ImportStillImage", image, "At=0 Seconds=5")
-    expect_timeline_colours(client, root, ffmpeg, ["blue"])
+    still = next(row for row in client.data("GetVideoClips")["clips"] if row["pictureEffect"] == "image")
+    expect_timeline_colours(client, root, ffmpeg, still["track"], ["blue"])
     image_export = export_picture(client, root, ffmpeg, ffprobe, "still", 5)
     assert colour_at(ffmpeg, image_export, .25) == colour_at(ffmpeg, image_export, 4.75) == "blue"
     moved = root / "_moved.png"; image.rename(moved)

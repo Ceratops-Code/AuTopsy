@@ -99,9 +99,9 @@ std::shared_ptr<const PreparedVideoComposition> PrepareVideoComposition(
       // Import/relink metadata describes originals, never proxy dimensions.
       auto sourceWidth = reference->source.width, sourceHeight = reference->source.height;
       if (!sourceWidth || !sourceHeight) {
-         const auto size = VideoExport::ReadVideoSourcePictureSize(wxString::FromUTF8(reference->source.path), parent);
+         const auto size = VideoExport::ReadVideoSourcePicture(wxString::FromUTF8(reference->source.path), parent);
          if (!size) throw VideoPreview::PreviewPreparationCancelled{};
-         sourceWidth = size->first; sourceHeight = size->second;
+         sourceWidth = size->width; sourceHeight = size->height;
       }
       const auto canvas = VideoExport::CalculateVideoExportCanvas(sourceWidth, sourceHeight, reference->crop);
       width = canvas.first; height = canvas.second;
@@ -237,9 +237,9 @@ void PrepareVideoTextLayouts(const std::vector<const VideoTimeline::Timeline*> &
       const auto &picture = root->clips.front();
       auto source = VideoTimeline::SourceFor(*root, picture);
       if (!source.width || !source.height) {
-         const auto size = VideoExport::ReadVideoSourcePictureSize(wxString::FromUTF8(source.path), parent);
+         const auto size = VideoExport::ReadVideoSourcePicture(wxString::FromUTF8(source.path), parent);
          if (!size) throw VideoPreview::PreviewPreparationCancelled{};
-         source.width = size->first; source.height = size->second;
+         source.width = size->width; source.height = size->height;
       }
       const auto canvas = VideoExport::CalculateVideoExportCanvas(source.width, source.height, picture.crop);
       const auto box = CalculateVideoTextRasterSize({0, 0, widthFraction, heightFraction}, canvas.first, canvas.second);

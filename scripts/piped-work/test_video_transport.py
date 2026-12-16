@@ -291,7 +291,7 @@ class PreviewNativeWindows:
                 raise RuntimeError(f"Native transport mouse message {code:#x} failed for HWND={handle}: {ctypes.WinError()}")
 
 
-def check_transport_toolbar(client, root):
+def check_transport_toolbar(client, root, *, playback_clock_required):
     """Exercise native-size controls and cursor visibility without shared input.
 
     Window identity comes from the owned button's caption and parent, never
@@ -422,54 +422,55 @@ def check_transport_toolbar(client, root):
             assert client.data("GetInfo: Type=Selection Format=JSON") == selection
             assert client.data("GetInfo: Type=Clips Format=JSON") == content
 
-    # Scripted data commands stop transport before their handler runs. Read the
-    # live preview label during playback, and query project data only after Stop.
-    for paused in (False, True):
-        client.send("SelectTime: Start=18 End=18.5")
-        client.send("ZoomSel")
-        before = viewport()
-        client.send("SelectTime: Start=1 End=19")
-        press(buttons["Play"])
-        wait_for_native_state(lambda: preview_project_seconds(status) > 1.15,
-                              "native toolbar playback clock")
-        if paused:
-            press(buttons["Pause"])
-            # Pause remains available as Resume, matching the main toolbar.
-            # Availability plus a stationary clock establishes the actual
-            # paused state without assuming an obsolete disabled-button style.
-            wait_for_native_state(lambda: native.enabled(preview_buttons["play"]) and
-                                  native.enabled(preview_buttons["stop"]),
-                                  "native toolbar paused")
-            # Control availability can update before the decoder's last clock
-            # sample. Establish a stationary clock before testing navigation;
-            # an actually running stream cannot satisfy this precondition.
-            clock = [preview_project_seconds(status), time.monotonic()]
+    if playback_clock_required:
+        # Scripted data commands stop transport before their handler runs. Read the
+        # live preview label during playback, and query project data only after Stop.
+        for paused in (False, True):
+            client.send("SelectTime: Start=18 End=18.5")
+            client.send("ZoomSel")
+            before = viewport()
+            client.send("SelectTime: Start=1 End=19")
+            press(buttons["Play"])
+            wait_for_native_state(lambda: preview_project_seconds(status) > 1.15,
+                                  "native toolbar playback clock")
+            if paused:
+                press(buttons["Pause"])
+                # Pause remains available as Resume, matching the main toolbar.
+                # Availability plus a stationary clock establishes the actual
+                # paused state without assuming an obsolete disabled-button style.
+                wait_for_native_state(lambda: native.enabled(preview_buttons["play"]) and
+                                      native.enabled(preview_buttons["stop"]),
+                                      "native toolbar paused")
+                # Control availability can update before the decoder's last clock
+                # sample. Establish a stationary clock before testing navigation;
+                # an actually running stream cannot satisfy this precondition.
+                clock = [preview_project_seconds(status), time.monotonic()]
 
-            def paused_clock_settled(clock=clock):
-                current = preview_project_seconds(status)
-                if not math.isfinite(current) or current != clock[0]:
-                    clock[:] = [current, time.monotonic()]
-                return math.isfinite(current) and time.monotonic() - clock[1] >= 0.15
+                def paused_clock_settled(clock=clock):
+                    current = preview_project_seconds(status)
+                    if not math.isfinite(current) or current != clock[0]:
+                        clock[:] = [current, time.monotonic()]
+                    return math.isfinite(current) and time.monotonic() - clock[1] >= 0.15
 
-            wait_for_native_state(paused_clock_settled, "stationary paused preview clock")
-        position = preview_project_seconds(status)
-        press(cursor_button)
-        if paused:
-            time.sleep(0.15)
-            assert abs(preview_project_seconds(status) - position) < 0.05, (position, native.control_text(status))
-            press(buttons["Pause"])
-            wait_for_native_state(lambda position=position: preview_project_seconds(status) > position + 0.08,
-                                  "Pause resumes playback after cursor navigation")
-        else:
-            wait_for_native_state(lambda position=position: preview_project_seconds(status) > position + 0.08,
-                                  "cursor navigation preserves playback")
-        press(buttons["Stop"])
-        wait_for_native_state(lambda: not native.enabled(preview_buttons["stop"]),
-                              "native toolbar stopped")
-        view = viewport()
-        assert view["horizontalStart"] - 0.2 <= position <= view["horizontalEnd"] + 0.2, (position, view)
-        assert view["pixelsPerSecond"] == before["pixelsPerSecond"]
-        assert client.data("GetInfo: Type=Selection Format=JSON") == {"Start": 1, "End": 19}
+                wait_for_native_state(paused_clock_settled, "stationary paused preview clock")
+            position = preview_project_seconds(status)
+            press(cursor_button)
+            if paused:
+                time.sleep(0.15)
+                assert abs(preview_project_seconds(status) - position) < 0.05, (position, native.control_text(status))
+                press(buttons["Pause"])
+                wait_for_native_state(lambda position=position: preview_project_seconds(status) > position + 0.08,
+                                      "Pause resumes playback after cursor navigation")
+            else:
+                wait_for_native_state(lambda position=position: preview_project_seconds(status) > position + 0.08,
+                                      "cursor navigation preserves playback")
+            press(buttons["Stop"])
+            wait_for_native_state(lambda: not native.enabled(preview_buttons["stop"]),
+                                  "native toolbar stopped")
+            view = viewport()
+            assert view["horizontalStart"] - 0.2 <= position <= view["horizontalEnd"] + 0.2, (position, view)
+            assert view["pixelsPerSecond"] == before["pixelsPerSecond"]
+            assert client.data("GetInfo: Type=Selection Format=JSON") == {"Start": 1, "End": 19}
     client.send("Undo")
     assert client.data("GetInfo: Type=Clips Format=JSON") == initial_content, "Cursor navigation added a history entry."
     client.send("Redo")
@@ -511,7 +512,7 @@ def preview_project_seconds(status):
     return float(match[1])
 
 
-def check_video_transport(client, root):
+def check_video_transport(client, root, *, playback_clock_required):
     """Real controls share native audio, pause/resume, silent clock and ownership."""
     windows = PreviewNativeWindows()
 
@@ -524,61 +525,64 @@ def check_video_transport(client, root):
             for track in reversed([index for index in range(len(tracks)) if index not in videos]):
                 client.send(f"SelectTracks: Track={track} TrackCount=1 Mode=Set")
                 client.send("RemoveTracks")
-        for _ in range(2):
-            client.send("SelectTime: Start=0 End=0")
-            info, buttons = owned_preview_controls(client)
-            status = int(info["previewStatusHandle"])
-            press_preview_button(buttons["play"])
-            wait_for_native_state(lambda buttons=buttons: windows.enabled(buttons["pause"]), "project playing")
-            wait_for_native_state(lambda status=status: preview_project_seconds(status) > 0.15, "project clock advances")
-            assert not windows.enabled(buttons["play"])
-            press_preview_button(buttons["pause"])
-            wait_for_native_state(lambda buttons=buttons: windows.enabled(buttons["play"]), "project paused")
-            time.sleep(0.08)
-            paused = preview_project_seconds(status)
-            time.sleep(0.2)
-            assert abs(preview_project_seconds(status) - paused) < 0.025
-            assert windows.enabled(buttons["stop"])
-            press_preview_button(buttons["play"])
-            wait_for_native_state(lambda status=status, paused=paused: preview_project_seconds(status) > paused + 0.12, "resumed project clock")
-            press_preview_button(buttons["stop"])
-            wait_for_native_state(lambda buttons=buttons: not windows.enabled(buttons["stop"]), "project stopped")
+        if playback_clock_required:
+            for _ in range(2):
+                client.send("SelectTime: Start=0 End=0")
+                info, buttons = owned_preview_controls(client)
+                status = int(info["previewStatusHandle"])
+                press_preview_button(buttons["play"])
+                wait_for_native_state(lambda buttons=buttons: windows.enabled(buttons["pause"]), "project playing")
+                wait_for_native_state(lambda status=status: preview_project_seconds(status) > 0.15, "project clock advances")
+                assert not windows.enabled(buttons["play"])
+                press_preview_button(buttons["pause"])
+                wait_for_native_state(lambda buttons=buttons: windows.enabled(buttons["play"]), "project paused")
+                time.sleep(0.08)
+                paused = preview_project_seconds(status)
+                time.sleep(0.2)
+                assert abs(preview_project_seconds(status) - paused) < 0.025
+                assert windows.enabled(buttons["stop"])
+                press_preview_button(buttons["play"])
+                wait_for_native_state(lambda status=status, paused=paused: preview_project_seconds(status) > paused + 0.12, "resumed project clock")
+                press_preview_button(buttons["stop"])
+                wait_for_native_state(lambda buttons=buttons: not windows.enabled(buttons["stop"]), "project stopped")
     # Live picture mute must keep native playback running. This gesture uses
     # the same already-painted, fixed control row, avoiding a scripting command
     # whose native dispatch would stop the project before the click.
     client.send("SelectTime: Start=0 End=0")
     painted = painted_video_tracks(client)
     info, buttons = owned_preview_controls(client)
-    press_preview_button(buttons["play"])
-    wait_for_native_state(lambda: windows.enabled(buttons["pause"]), "silent video playback")
-    video_track = painted["videoTrackRows"][0]["index"]
-    operate_owned_video_track(client, 0.5, track=video_track, gesture="click", area="mute", painted=painted)
-    wait_for_native_state(lambda: not windows.visible(int(info["previewSurfaceHandle"])), "muted picture hidden")
-    assert windows.enabled(buttons["pause"]), "Picture mute stopped native playback"
-    operate_owned_video_track(client, 0.5, track=video_track, gesture="click", area="mute", painted=painted)
-    wait_for_native_state(lambda: windows.visible(int(info["previewSurfaceHandle"])), "picture unmuted")
-    press_preview_button(buttons["stop"])
-    wait_for_native_state(lambda: not windows.enabled(buttons["stop"]), "live visibility stopped")
+    if playback_clock_required:
+        press_preview_button(buttons["play"])
+        wait_for_native_state(lambda: windows.enabled(buttons["pause"]), "silent video playback")
+        video_track = painted["videoTrackRows"][0]["index"]
+        operate_owned_video_track(client, 0.5, track=video_track, gesture="click", area="mute", painted=painted)
+        wait_for_native_state(lambda: not windows.visible(int(info["previewSurfaceHandle"])), "muted picture hidden")
+        assert windows.enabled(buttons["pause"]), "Picture mute stopped native playback"
+        operate_owned_video_track(client, 0.5, track=video_track, gesture="click", area="mute", painted=painted)
+        wait_for_native_state(lambda: windows.visible(int(info["previewSurfaceHandle"])), "picture unmuted")
+        press_preview_button(buttons["stop"])
+        wait_for_native_state(lambda: not windows.enabled(buttons["stop"]), "live visibility stopped")
     client.file("SaveProject2", root / "_transport-first.aup3")
     first = buttons
     client.send("New")
     client.file("ImportVideo", root / "source.mp4")
     _, second = owned_preview_controls(client)
-    press_preview_button(second["play"])
-    wait_for_native_state(lambda: windows.enabled(second["pause"]) and
-                          not any(windows.enabled(handle) for handle in first.values()),
-                          "other project owns playback")
-    time.sleep(0.15)
-    assert windows.enabled(second["stop"])
-    press_preview_button(second["pause"])
-    wait_for_native_state(lambda: windows.enabled(second["play"]), "other project paused")
-    assert not any(windows.enabled(handle) for handle in first.values())
-    press_preview_button(second["stop"])
-    wait_for_native_state(lambda: windows.enabled(first["play"]), "first project regains controls")
+    if playback_clock_required:
+        press_preview_button(second["play"])
+        wait_for_native_state(lambda: windows.enabled(second["pause"]) and
+                              not any(windows.enabled(handle) for handle in first.values()),
+                              "other project owns playback")
+        time.sleep(0.15)
+        assert windows.enabled(second["stop"])
+        press_preview_button(second["pause"])
+        wait_for_native_state(lambda: windows.enabled(second["play"]), "other project paused")
+        assert not any(windows.enabled(handle) for handle in first.values())
+        press_preview_button(second["stop"])
+        wait_for_native_state(lambda: windows.enabled(first["play"]), "first project regains controls")
     client.file("SaveProject2", root / "_transport-second.aup3")
 
 
-def check_preview_navigation(client, root, ffmpeg):
+def check_preview_navigation(client, root, ffmpeg, *, playback_clock_required):
     """Exercise focused preview keys and the real slider without live script queries.
 
     The preview's status is the clock observer. Scripted commands would stop the
@@ -716,32 +720,33 @@ def check_preview_navigation(client, root, ffmpeg):
         time.sleep(0.1)
     assert abs(client.data("GetVideoPreviewInfo")["playbackVolume"] - volume) < 0.001
 
-    press_preview_button(buttons["play"])
-    wait_for_native_state(lambda: windows.enabled(buttons["pause"]), "preview navigation playback")
-    before = settled_seconds()
-    key(0x27)
-    wait_for_native_state(lambda: preview_project_seconds(status) > before + 0.95, "live one-second preview seek")
-    assert windows.enabled(buttons["pause"])
-    seek(125000)
-    wait_for_native_state(lambda: 1.9 <= preview_project_seconds(status) < 3.5, "live preview timeline seek")
-    press_preview_button(buttons["pause"])
-    wait_for_native_state(lambda: windows.enabled(buttons["play"]), "preview paused before navigation")
-    seek(750000)
-    wait_for_native_state(lambda: abs(preview_project_seconds(status) - 12) < 0.015,
-                          lambda: "paused preview timeline seek: " + windows.control_text(status))
-    time.sleep(0.15)
-    assert abs(preview_project_seconds(status) - 12) < 0.015
-    # Start at a known frame boundary. A paused live clock can fall between
-    # source frames, where a next-frame step is shorter than one full frame.
-    for target, virtual_key in ((13, 0x27), (12, 0x25)):
-        key(virtual_key)
-        wait_for_native_state(lambda target=target: abs(preview_project_seconds(status) - target) < 0.003,
-                              lambda: "paused preview one-second key: " + windows.control_text(status))
-        assert windows.enabled(buttons["play"]) and windows.enabled(buttons["pause"])
-    press_preview_button(buttons["play"])
-    wait_for_native_state(lambda: preview_project_seconds(status) > 12.15, "resume at the paused destination")
-    press_preview_button(buttons["stop"])
-    wait_for_native_state(lambda: not windows.enabled(buttons["stop"]), "preview navigation stopped")
+    if playback_clock_required:
+        press_preview_button(buttons["play"])
+        wait_for_native_state(lambda: windows.enabled(buttons["pause"]), "preview navigation playback")
+        before = settled_seconds()
+        key(0x27)
+        wait_for_native_state(lambda: preview_project_seconds(status) > before + 0.95, "live one-second preview seek")
+        assert windows.enabled(buttons["pause"])
+        seek(125000)
+        wait_for_native_state(lambda: 1.9 <= preview_project_seconds(status) < 3.5, "live preview timeline seek")
+        press_preview_button(buttons["pause"])
+        wait_for_native_state(lambda: windows.enabled(buttons["play"]), "preview paused before navigation")
+        seek(750000)
+        wait_for_native_state(lambda: abs(preview_project_seconds(status) - 12) < 0.015,
+                              lambda: "paused preview timeline seek: " + windows.control_text(status))
+        time.sleep(0.15)
+        assert abs(preview_project_seconds(status) - 12) < 0.015
+        # Start at a known frame boundary. A paused live clock can fall between
+        # source frames, where a next-frame step is shorter than one full frame.
+        for target, virtual_key in ((13, 0x27), (12, 0x25)):
+            key(virtual_key)
+            wait_for_native_state(lambda target=target: abs(preview_project_seconds(status) - target) < 0.003,
+                                  lambda: "paused preview one-second key: " + windows.control_text(status))
+            assert windows.enabled(buttons["play"]) and windows.enabled(buttons["pause"])
+        press_preview_button(buttons["play"])
+        wait_for_native_state(lambda: preview_project_seconds(status) > 12.15, "resume at the paused destination")
+        press_preview_button(buttons["stop"])
+        wait_for_native_state(lambda: not windows.enabled(buttons["stop"]), "preview navigation stopped")
     # One-second seeks retain the selected 30-fps proxy, whose frame phase can
     # differ. Explicit frame inspection must still reveal original 120-fps frames.
     client.send("SelectTime: Start=12 End=12")

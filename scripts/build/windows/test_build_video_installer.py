@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import Any
 from unittest import mock
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import build_video_installer as builder
 
 
@@ -447,7 +448,7 @@ class InstallerBuildTests(unittest.TestCase):
                     interrupted = False
                     revision = "a" * 40
 
-                    def run(arguments, _source, _diagnostics, *, boundary=boundary, after=after,
+                    def run(arguments, _source, _diagnostics, *, child_failure=None, boundary=boundary, after=after,
                             build=build, cache=cache, driver=driver, calls_revision=revision):
                         nonlocal calls, interrupted
                         calls += 1
@@ -545,7 +546,7 @@ class InstallerBuildTests(unittest.TestCase):
             inno.write_bytes(b"test compiler")
             commands = []
 
-            def run(arguments, _source, _diagnostics):
+            def run(arguments, _source, _diagnostics, *, child_failure=None):
                 commands.append(arguments)
                 if "--before-package" in arguments:
                     raise RuntimeError("encoded-media check failed")
@@ -575,7 +576,7 @@ class InstallerBuildTests(unittest.TestCase):
                 commands: list[list[str]] = []
                 checked = False
 
-                def run(arguments, _source, _diagnostics, commands=commands, fault=fault, build=build):
+                def run(arguments, _source, _diagnostics, *, child_failure=None, commands=commands, fault=fault, build=build):
                     nonlocal checked
                     commands.append(arguments)
                     if arguments[1:3] == ["rev-parse", "HEAD"]:
@@ -638,6 +639,48 @@ class InstallerBuildTests(unittest.TestCase):
                         self.assertFalse(list(root.glob("*.pending")))
                         self.assertFalse(list(root.glob("*.unpack")))
 
+    def test_child_failure_retains_invocation_exit_and_both_streams(self):
+        with tempfile.TemporaryDirectory(prefix="_installer-", dir=os.environ.get("AUTOPSY_TEST_TEMP_ROOT")) as temporary:
+            root = Path(temporary)
+            diagnostics = root / "_failure.json"
+            command = [sys.executable, "-c", "import sys; print('out'); print('err',file=sys.stderr); sys.exit(7)"]
+            with self.assertRaises(RuntimeError):
+                builder.run_command(command, root, diagnostics)
+            report = json.loads(diagnostics.read_text())
+            self.assertEqual(report["argv"], command)
+            self.assertEqual(report["exit"], 7)
+            self.assertIn("out", report["stdout"])
+            self.assertIn("err", report["stderr"])
+            native_report = root / "_native-failure.json"
+            native_report.write_text(json.dumps({"command": command, "exit_status": 9,
+                                                "stdout": "fixture output", "stderr": "native test failure"}))
+            test_report = root / "_command-failure.json"
+            test_report.write_text(json.dumps({"child_diagnostic_output": str(native_report)}))
+            for _ in range(2):
+                with self.assertRaises(RuntimeError):
+                    builder.run_command(command, root, diagnostics, child_failure=test_report)
+                failure = json.loads(diagnostics.read_text())
+                self.assertEqual(failure["exit"], 7)
+                self.assertEqual(failure["child_failures"][1]["stderr"], "native test failure")
+
+    def test_release_lookup_accepts_only_expected_absence(self):
+        with tempfile.TemporaryDirectory(prefix="_release-", dir=os.environ.get("AUTOPSY_TEST_TEMP_ROOT")) as temporary:
+            root = Path(temporary)
+            diagnostics = root / "_failure.json"
+            command = ["gh", "api", "repos/Ceratops-Code/AuTopsy/git/ref/tags/missing"]
+            for status, absent in ((404, True), (403, False)):
+                failed = subprocess.CompletedProcess(command, 1, "", f"gh: request failed (HTTP {status})")
+                with mock.patch.object(builder, "ensure_process_tree_cleanup"), \
+                        mock.patch.object(builder.subprocess, "run", return_value=failed):
+                    if absent:
+                        self.assertEqual(builder.run_command(command, root, diagnostics, missing_ok=True), "")
+                    else:
+                        with self.assertRaises(RuntimeError):
+                            builder.run_command(command, root, diagnostics, missing_ok=True)
+                        self.assertIn("HTTP 403", json.loads(diagnostics.read_text())["stderr"])
+
+
+class InstallerDownloadTests(unittest.TestCase):
     def test_bad_download_keeps_prior_archive_and_unrelated_directory(self):
         with tempfile.TemporaryDirectory(prefix="_installer-", dir=os.environ.get("AUTOPSY_TEST_TEMP_ROOT")) as temporary:
             root = Path(temporary)
@@ -662,35 +705,6 @@ class InstallerBuildTests(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 builder.remove_owned_tree(unrelated, root)
             self.assertEqual((unrelated / "user-file").read_bytes(), b"keep")
-
-    def test_child_failure_retains_invocation_exit_and_both_streams(self):
-        with tempfile.TemporaryDirectory(prefix="_installer-", dir=os.environ.get("AUTOPSY_TEST_TEMP_ROOT")) as temporary:
-            root = Path(temporary)
-            diagnostics = root / "_failure.json"
-            command = [sys.executable, "-c", "import sys; print('out'); print('err',file=sys.stderr); sys.exit(7)"]
-            with self.assertRaises(RuntimeError):
-                builder.run_command(command, root, diagnostics)
-            report = json.loads(diagnostics.read_text())
-            self.assertEqual(report["argv"], command)
-            self.assertEqual(report["exit"], 7)
-            self.assertIn("out", report["stdout"])
-            self.assertIn("err", report["stderr"])
-
-    def test_release_lookup_accepts_only_expected_absence(self):
-        with tempfile.TemporaryDirectory(prefix="_release-", dir=os.environ.get("AUTOPSY_TEST_TEMP_ROOT")) as temporary:
-            root = Path(temporary)
-            diagnostics = root / "_failure.json"
-            command = ["gh", "api", "repos/Ceratops-Code/AuTopsy/git/ref/tags/missing"]
-            for status, absent in ((404, True), (403, False)):
-                failed = subprocess.CompletedProcess(command, 1, "", f"gh: request failed (HTTP {status})")
-                with mock.patch.object(builder, "ensure_process_tree_cleanup"), \
-                        mock.patch.object(builder.subprocess, "run", return_value=failed):
-                    if absent:
-                        self.assertEqual(builder.run_command(command, root, diagnostics, missing_ok=True), "")
-                    else:
-                        with self.assertRaises(RuntimeError):
-                            builder.run_command(command, root, diagnostics, missing_ok=True)
-                        self.assertIn("HTTP 403", json.loads(diagnostics.read_text())["stderr"])
 
 
 def sdk_worker(spec_path: Path, root: Path, boundary: int, phase: str) -> None:
