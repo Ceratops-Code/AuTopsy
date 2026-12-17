@@ -993,12 +993,6 @@ def check_branding(client, root):
 
 
 def worker(args, root):
-    if sys.platform == "linux" and args.case == "video-vfr-export":
-        import faulthandler
-        import signal
-
-        # Capture the worker's blocked call before its normal timed-out teardown.
-        faulthandler.register(signal.SIGUSR1, all_threads=True)
     client = ScriptClient()
     playback_clock_required = os.environ.get("AUTOPSY_TEST_PLAYBACK_CLOCK") != "no-playback-device"
     if not playback_clock_required:

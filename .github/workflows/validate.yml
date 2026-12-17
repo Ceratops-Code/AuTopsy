@@ -1,6 +1,10 @@
 name: Validate
 
 on:
+  push:
+    branches: ['codex/**']
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, edited]
   workflow_dispatch:
     inputs:
       build_installer:
@@ -29,7 +33,7 @@ permissions:
 
 jobs:
   validate-repository:
-    if: ${{ false }}
+    if: ${{ !(github.event_name == 'pull_request') || !contains(fromJSON('["dependabot","dependabot[bot]","renovate","renovate[bot]"]'), github.event.pull_request.user.login) }}
     timeout-minutes: 90
     name: validate-repository (${{ matrix.os }})
     strategy:
@@ -105,7 +109,7 @@ jobs:
 
   build-windows-installer:
     name: Windows x64 installer (unsigned)
-    if: ${{ false }}
+    if: (github.event_name == 'workflow_dispatch' && inputs.build_installer) || (github.event_name == 'pull_request' && github.base_ref == 'main')
     needs: validate-repository
     # The installer pins the Visual Studio 2022 CMake generator.
     runs-on: windows-2022
@@ -166,7 +170,7 @@ jobs:
 
   build-ubuntu-installer:
     name: Ubuntu 24.04 x64 installer and media checks
-    if: github.event_name == 'workflow_dispatch' && inputs.build_ubuntu_installer
+    if: (github.event_name == 'workflow_dispatch' && inputs.build_ubuntu_installer) || (github.event_name == 'pull_request' && github.base_ref == 'main')
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     outputs:
@@ -179,7 +183,7 @@ jobs:
       - name: Install Ubuntu build and display tools
         run: |
           sudo apt-get update
-          sudo apt-get install --no-install-recommends -y build-essential ninja-build nasm yasm pkg-config gdb \
+          sudo apt-get install --no-install-recommends -y build-essential ninja-build nasm yasm pkg-config \
             gettext dpkg-dev xauth xvfb libasound2-dev libjack-jackd2-dev libgtk2.0-dev libmpv-dev \
             libcurl4-openssl-dev libpulse-dev libudev-dev libdbus-1-dev libgl1-mesa-dev \
             libva-dev libvdpau-dev libxrandr-dev libportal-dev
@@ -197,7 +201,6 @@ jobs:
           printf 'installer=%s\nsha256=%s\n' "$installer" "$sha256" >> "$GITHUB_OUTPUT"
           jq -r '.checks[] | "\(.name) \(.result)"' <<< "$result"
       - name: Upload the tested Ubuntu installer
-        if: ${{ false }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: AuTopsy-Ubuntu-24.04-amd64
@@ -208,7 +211,6 @@ jobs:
 
   test-ubuntu-wayland:
     name: Ubuntu 24.04 Wayland screen recording
-    if: ${{ false }}
     needs: build-ubuntu-installer
     runs-on: ubuntu-24.04
     timeout-minutes: 20
