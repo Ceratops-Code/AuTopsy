@@ -412,7 +412,8 @@ class VideoPreviewFrame final : public wxFrame {
          Destroy();
          return;
       }
-      if (VideoEditing::IsPreparingVideoEffects(*project)) return;
+      if (VideoExport::IsVideoExportInProgress(*project) ||
+          VideoEditing::IsPreparingVideoEffects(*project)) return;
       UpdateTransportControls(*project);
       if (!mQualityMedia.empty() && mQualityLeaseClock.Time() >= 1000) {
          mQualityLeaseClock.Start();

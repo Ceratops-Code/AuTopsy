@@ -27,6 +27,8 @@ bool RunBundledVideoTool(const std::vector<wxString> &arguments, wxWindow *paren
 // failure retains nonempty captured media and removes an empty owned output.
 void RecordVideoToFile(const std::vector<wxString> &arguments,
    const wxString &destination, wxWindow *parent, int captureInput);
+// Both the export and its preview timer run on the GUI thread.
+bool IsVideoExportInProgress(const AudacityProject &project);
 bool ExportMix(AudacityProject &project, const VideoTimeline::Timeline &timeline,
    double projectVideoDuration, const wxString &destination, bool overwrite, wxWindow *parent,
    const ExportSettings &settings = {}, double projectAudioStart = 0.0);
