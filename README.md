@@ -44,7 +44,8 @@ The audio engine and its established editing tools come from Audacity:
 
 ## Users
 
-Download the Windows installer from [AuTopsy Releases](https://github.com/Ceratops-Code/AuTopsy/releases).
+Download the Windows x64 installer or the Ubuntu 24.04 amd64 package from
+the **Assets** section of [AuTopsy Releases](https://github.com/Ceratops-Code/AuTopsy/releases).
 
 To remove picture edges, right-click a video clip and choose **Crop Picture...**.
 Set the left/top/right/bottom percentages, or use **Reset Crop**. The source
@@ -135,11 +136,6 @@ of claiming the copy succeeded. These changes preserve the AUP3 format. Storage
 must honor flush requests, and a project that is still open may need its `-wal`
 file as well as the main `.aup3`; use **Save Project > Backup Project** for a
 self-contained copy rather than copying the live main file alone.
-
-Preview publication uploads the completed installer and its source/build-check
-manifest. The publisher keeps the original accepted build intact, checks the
-uploaded asset identities, and makes the preview public after both uploads.
-See [BUILDING.md](BUILDING.md) for the build and publication inputs.
 
 ## Code signing policy
 

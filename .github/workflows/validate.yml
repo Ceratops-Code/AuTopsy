@@ -15,6 +15,18 @@ on:
         description: Build and test the Ubuntu installer after the checks
         type: boolean
         default: true
+  workflow_call:
+    inputs:
+      build_installer:
+        type: boolean
+        required: true
+      build_ubuntu_installer:
+        type: boolean
+        required: true
+    outputs:
+      ubuntu_installer_sha256:
+        description: SHA-256 of the qualified Ubuntu installer
+        value: ${{ jobs.build-ubuntu-installer.outputs.sha256 }}
 
 permissions:
   contents: read
@@ -160,6 +172,8 @@ jobs:
     if: (github.event_name == 'workflow_dispatch' && inputs.build_ubuntu_installer) || (github.event_name == 'pull_request' && github.base_ref == 'main')
     runs-on: ubuntu-24.04
     timeout-minutes: 120
+    outputs:
+      sha256: ${{ steps.installer.outputs.sha256 }}
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -180,7 +194,10 @@ jobs:
         run: |
           result=$(uv run --project scripts --locked python scripts/build/build_video_installer.py)
           installer=$(jq -er '.artifact_directory + "/" + .filename' <<< "$result")
-          printf 'installer=%s\n' "$installer" >> "$GITHUB_OUTPUT"
+          sha256=$(jq -er --arg revision "$GITHUB_SHA" '
+            select(.source_revision == $revision) | .sha256 | select(test("^[0-9a-f]{64}$"))
+          ' <<< "$result")
+          printf 'installer=%s\nsha256=%s\n' "$installer" "$sha256" >> "$GITHUB_OUTPUT"
           jq -r '.checks[] | "\(.name) \(.result)"' <<< "$result"
       - name: Upload the tested Ubuntu installer
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1

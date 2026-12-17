@@ -1,0 +1,171 @@
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: AuTopsy version (for example, 1.0.0)
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: autopsy-release-${{ inputs.version }}
+  cancel-in-progress: false
+
+jobs:
+  prepare-release:
+    name: Check release request
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out the dispatched revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Require the matching stable version on main
+        shell: bash
+        env:
+          VERSION: ${{ inputs.version }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [[ "$GITHUB_REF" != refs/heads/main ||
+                ! "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "::error::Run Release on main with a stable version such as 1.0.0."
+            exit 1
+          fi
+          if ! jq -e --arg version "$VERSION" '.version == $version' resources/autopsy-release.json >/dev/null; then
+            echo "::error::The requested version differs from resources/autopsy-release.json."
+            exit 1
+          fi
+          releases=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100")
+          existing=$(jq -cs --arg tag "v$VERSION" '[.[][] | select(.tag_name == $tag)] | length' <<< "$releases")
+          if ((existing)); then
+            echo "::error::That release already exists. To resume an unfinished release, rerun the failed publish job in its original run."
+            exit 1
+          fi
+
+  qualify-installers:
+    name: Build and qualify both installers
+    needs: prepare-release
+    uses: ./.github/workflows/validate.yml
+    with:
+      build_installer: true
+      build_ubuntu_installer: true
+
+  publish:
+    name: Publish Windows and Ubuntu installers
+    needs: qualify-installers
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Download the qualified Windows installer
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: AuTopsy-Windows-x64-unsigned
+          path: ${{ runner.temp }}/autopsy-release/windows
+      - name: Download the qualified Ubuntu installer
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: AuTopsy-Ubuntu-24.04-amd64
+          path: ${{ runner.temp }}/autopsy-release/ubuntu
+      - name: Publish the exact tested installers
+        shell: bash
+        env:
+          VERSION: ${{ inputs.version }}
+          UBUNTU_SHA256: ${{ needs.qualify-installers.outputs.ubuntu_installer_sha256 }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="v$VERSION"
+          windows="autopsy-win-$VERSION-x64.exe"
+          ubuntu="autopsy-editor_${VERSION}_amd64.deb"
+          work="$RUNNER_TEMP/autopsy-release"
+          windows_file="$work/windows/$windows"
+          ubuntu_file="$work/ubuntu/$ubuntu"
+          test -s "$windows_file"
+          test -s "$ubuntu_file"
+          windows_hash=$(sha256sum "$windows_file" | cut -d ' ' -f 1)
+          ubuntu_hash=$(sha256sum "$ubuntu_file" | cut -d ' ' -f 1)
+          jq -e --arg revision "$GITHUB_SHA" --arg version "$VERSION" \
+            --arg filename "$windows" --arg hash "$windows_hash" '
+              .schema == "autopsy-windows-installer.v1" and
+              .source_revision == $revision and .source_dirty == false and
+              .product_version == $version and .artifact_version == $version and
+              .filename == $filename and .sha256 == $hash
+            ' "$work/windows/_build-manifest.json" >/dev/null
+          if [[ "$ubuntu_hash" != "$UBUNTU_SHA256" ]]; then
+            echo "::error::The Ubuntu installer differs from the qualified package."
+            exit 1
+          fi
+
+          # An existing tag can point to an annotated tag object. Use its peeled commit.
+          tag_refs=$(git ls-remote "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "refs/tags/$tag" "refs/tags/$tag^{}")
+          tagged_revision=$(awk '{revision = $1} END {print revision}' <<< "$tag_refs")
+          if [[ -n "$tagged_revision" && "$tagged_revision" != "$GITHUB_SHA" ]]; then
+            echo "::error::$tag already names a different revision."
+            exit 1
+          fi
+          releases=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100")
+          release=$(jq -cs --arg tag "$tag" '
+            [.[][] | select(.tag_name == $tag)] |
+            if length <= 1 then .[0] else error("More than one release matches " + $tag) end
+          ' <<< "$releases")
+          if [[ "$release" == null ]]; then
+            release=$(gh api --method POST "repos/$GITHUB_REPOSITORY/releases" \
+              -f tag_name="$tag" -f target_commitish="$GITHUB_SHA" -f name="AuTopsy $VERSION" \
+              -F draft=true -F generate_release_notes=true)
+          fi
+          if ! jq -e --arg revision "$GITHUB_SHA" --arg tagged "$tagged_revision" '
+            .prerelease == false and
+            (if .draft then .target_commitish == $revision else $tagged == $revision end)
+          ' <<< "$release" >/dev/null; then
+            echo "::error::The existing release is a prerelease or belongs to a different revision."
+            exit 1
+          fi
+          release_id=$(jq -er '.id' <<< "$release")
+          release_api="repos/$GITHUB_REPOSITORY/releases/$release_id"
+
+          files=("$windows_file" "$ubuntu_file")
+          hashes=("$windows_hash" "$ubuntu_hash")
+          for index in "${!files[@]}"; do
+            file=${files[index]}
+            name=${file##*/}
+            digest="sha256:${hashes[index]}"
+            release=$(gh api "$release_api")
+            asset=$(jq -c --arg name "$name" '[.assets[] | select(.name == $name)] | .[0]' <<< "$release")
+            if jq -e --arg digest "$digest" \
+              '.state == "uploaded" and .digest == $digest' <<< "$asset" >/dev/null; then
+              continue
+            fi
+            if ! jq -e '.draft' <<< "$release" >/dev/null; then
+              echo "::error::Published release asset is missing or differs from the qualified file: $name"
+              exit 1
+            fi
+            if [[ "$asset" == null ]]; then
+              gh release upload "$tag" "$file" --repo "$GITHUB_REPOSITORY"
+            elif jq -e '.state == "starter" and .size == 0' <<< "$asset" >/dev/null; then
+              # GitHub may leave an empty placeholder when an upload is interrupted.
+              asset_id=$(jq -er '.id' <<< "$asset")
+              gh api --method DELETE "repos/$GITHUB_REPOSITORY/releases/assets/$asset_id"
+              gh release upload "$tag" "$file" --repo "$GITHUB_REPOSITORY"
+            else
+              echo "::error::Draft release asset differs from the qualified file: $name"
+              exit 1
+            fi
+          done
+
+          release=$(gh api "$release_api")
+          if ! jq -e --arg windows "$windows" --arg ubuntu "$ubuntu" \
+            --arg windows_digest "sha256:$windows_hash" --arg ubuntu_digest "sha256:$ubuntu_hash" '
+              any(.assets[]; .name == $windows and .state == "uploaded" and .digest == $windows_digest) and
+              any(.assets[]; .name == $ubuntu and .state == "uploaded" and .digest == $ubuntu_digest)
+            ' <<< "$release" >/dev/null; then
+            echo "::error::Both qualified installers must be attached before publishing."
+            exit 1
+          fi
+          if jq -e '.draft' <<< "$release" >/dev/null; then
+            release=$(gh api --method PATCH "$release_api" -F draft=false)
+          fi
+          jq -er '.html_url' <<< "$release"

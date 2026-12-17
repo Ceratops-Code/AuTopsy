@@ -1,10 +1,9 @@
-"""Build AuTopsy installers and publish completed Windows releases.
+"""Build AuTopsy installers and report their qualification.
 
 Each checkout has one installer scratch directory. Build removes abandoned
 scratch before compiling and removes its own scratch after success or failure.
 Direct builds publish the package in the checkout's Git artifact slot and return
-its build data on stdout. Managed output includes the versioned build manifest
-used by the publication adapter.
+its build data on stdout. Managed output includes a versioned build manifest.
 """
 from __future__ import annotations
 
@@ -100,9 +99,9 @@ def remove_owned_tree(path: Path, root: Path, *, require_sdk_marker: bool = True
 
 
 def run_command(arguments: list[str], source: Path, diagnostics: Path, *,
-                operation: str = "Windows installer build", missing_ok: bool = False,
+                operation: str = "Windows installer build",
                 target: str | None = None, child_failure: Path | None = None) -> str:
-    """Retain child failures; a selected GitHub GET may report expected absence."""
+    """Retain child command failures and available native check diagnostics."""
     print("Running " + subprocess.list2cmdline(arguments), file=sys.stderr, flush=True)
     try:
         ensure_process_tree_cleanup()
@@ -114,11 +113,6 @@ def run_command(arguments: list[str], source: Path, diagnostics: Path, *,
         write_json(diagnostics, record)
         raise RuntimeError(f"Cannot start build command; details: {diagnostics}") from error
     if result.returncode:
-        if missing_ok:
-            if arguments[:2] == ["gh", "api"] and "HTTP 404" in result.stderr:
-                return ""
-            if arguments[:3] == ["gh", "release", "view"] and result.stderr.strip() == "release not found":
-                return ""
         failure: dict[str, object] = {
             "operation": operation, "target": target or str(source), "argv": arguments,
             "exit": result.returncode, "stdout": result.stdout or "<absent>",
@@ -556,127 +550,6 @@ def test_existing_installer_build(source: Path, build: Path, test_name: str) -> 
     return {"status": "passed", "build_directory": str(build), "tests": test_name}
 
 
-def publish_installer(source: Path, build: Path, repository: str, tag: str, notes: Path, *,
-                      accepted_installer: Path | None = None, accepted_manifest: Path | None = None) -> dict:
-    """Converge one unsigned public preview on its already accepted package.
-
-    GitHub state, never saved progress, determines missing effects. The tag binds
-    the original build revision; later test/documentation commits do not rebuild
-    an unchanged accepted installer. Existing conflicting releases/assets fail
-    closed. The build lock protects the two local upload inputs while they are
-    read. One current child-failure report belongs to this publication operation.
-    Release notes may use LF or CRLF line endings; all other text must match.
-    """
-    source, build, notes = source.resolve(), build.resolve(), notes.resolve()
-    if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repository):
-        raise ValueError("Choose an explicit GitHub owner/repository.")
-    if not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+-autopsy\.[0-9]+", tag):
-        raise ValueError("Choose an AuTopsy preview tag, for example v3.7.10-autopsy.2.")
-    body = notes.read_text(encoding="utf-8")
-    if not body.strip():
-        raise ValueError("Preview release notes must not be empty.")
-    diagnostics = build / "_publish_command_failure.json"
-    with build_lock(build):
-        diagnostics.with_name("_" + diagnostics.name + ".pending").unlink(missing_ok=True)
-        package = accepted_installer.parent if accepted_installer is not None else build / "package"
-        manifest = accepted_manifest if accepted_manifest is not None else package / "_build-manifest.json"
-        accepted = json.loads(manifest.read_text(encoding="utf-8-sig"))
-        revision = accepted.get("source_revision", "")
-        filename = accepted.get("filename", "")
-        installer = package / filename
-        if (accepted.get("schema") != "autopsy-windows-installer.v1"
-                or accepted.get("source_dirty") is not False or accepted.get("signed") is not False
-                or not re.fullmatch(r"[0-9a-f]{40}", revision)
-                or not filename.startswith("autopsy-win-") or not filename.endswith("-x64.exe")
-                or installer.parent.resolve() != package.resolve()
-                or (accepted_installer is not None and installer != accepted_installer)
-                or not installer.is_file() or sha256(installer) != accepted.get("sha256")
-                or not any(item == {"name": "fork-fixtures", "result": "passed", "source_revision": revision}
-                           for item in accepted.get("checks", []))):
-            raise RuntimeError("Preview publication requires a clean accepted installer and matching media-check receipt.")
-
-        if tag != "v" + str(accepted.get("product_version", "")):
-            raise RuntimeError("The release tag differs from this installer's embedded product version.")
-
-        def execute(arguments, *, missing=False):
-            return run_command(arguments, source, diagnostics,
-                               operation="Windows installer publication", missing_ok=missing,
-                               target=repository + "@" + tag)
-
-        def read(endpoint, *, missing=False):
-            value = execute(["gh", "api", endpoint], missing=missing)
-            return json.loads(value) if value else None
-
-        def current_release():
-            # The REST tag endpoint only returns published releases. gh owns
-            # draft lookup; read the selected release's full asset identities
-            # through its exact repository-bounded REST endpoint afterward.
-            value = execute(["gh", "release", "view", tag, "--repo", repository,
-                             "--json", "apiUrl"], missing=True)
-            if not value:
-                return None
-            url = json.loads(value)["apiUrl"]
-            prefix = f"https://api.github.com/repos/{repository}/releases/"
-            if not url.lower().startswith(prefix.lower()) or not url[len(prefix):].isdigit():
-                raise RuntimeError("GitHub returned a release endpoint outside the selected repository.")
-            return read(f"repos/{repository}/releases/" + url[len(prefix):])
-
-        def require_tag(*, optional=False):
-            ref = read(f"repos/{repository}/git/ref/tags/{tag}", missing=True)
-            if ref is None:
-                if optional:
-                    return
-                raise RuntimeError("The published preview tag is missing.")
-            target = ref["object"]
-            for _ in range(8):
-                if target["type"] != "tag":
-                    break
-                target = read(f"repos/{repository}/git/tags/{target['sha']}")["object"]
-            if target.get("type") != "commit" or target.get("sha") != revision:
-                raise RuntimeError("The preview tag already points to a different source revision.")
-
-        execute(["git", "merge-base", "--is-ancestor", revision, "HEAD"])
-        require_tag(optional=True)
-        title = "AuTopsy " + tag
-        release = current_release()
-        if release is None:
-            execute(["gh", "release", "create", tag, "--repo", repository, "--target", revision,
-                     "--draft", "--prerelease", "--title", title, "--notes-file", str(notes)])
-        expected = {installer.name: sha256(installer), manifest.name: sha256(manifest)}
-        for path in (installer, manifest):
-            release = current_release()
-            require_tag(optional=True)
-            assets = {asset["name"]: asset for asset in release["assets"]}
-            if release.get("target_commitish") != revision:
-                raise RuntimeError("The preview release targets another source revision.")
-            if set(assets) - set(expected):
-                raise RuntimeError("The selected preview contains unexpected assets; leave them for owner review.")
-            if path.name in assets:
-                if assets[path.name].get("digest") != "sha256:" + expected[path.name]:
-                    raise RuntimeError("An existing preview asset differs from the accepted package.")
-            else:
-                if not release["draft"]:
-                    raise RuntimeError("A public preview is incomplete; choose a new release tag.")
-                execute(["gh", "release", "upload", tag, str(path), "--repo", repository])
-        release = current_release()
-        require_tag(optional=True)
-        if ({asset["name"]: asset.get("digest") for asset in release["assets"]}
-                != {name: "sha256:" + digest for name, digest in expected.items()}):
-            raise RuntimeError("GitHub has not confirmed both accepted preview assets.")
-        if release["draft"]:
-            execute(["gh", "release", "edit", tag, "--repo", repository, "--draft=false",
-                     "--prerelease", "--title", title, "--notes-file", str(notes)])
-        release = current_release()
-        require_tag()
-        if (release["draft"] or not release["prerelease"]
-                or release["body"].replace("\r\n", "\n") != body or release["name"] != title):
-            raise RuntimeError("The public preview does not match the requested release metadata.")
-        diagnostics.unlink(missing_ok=True)
-        return {"schema": "autopsy-preview-publication.v1", "status": "published",
-                "url": release["html_url"], "tag": tag, "source_revision": revision,
-                "assets": expected, "signed": False}
-
-
 def get_installer_build_directory() -> Path:
     """Select package storage without activating the native test-session contract."""
     return Path(os.environ.get("AUTOPSY_INSTALLER_BUILD_DIR", "build/_windows-installer"))
@@ -772,77 +645,27 @@ def main() -> None:
                                 / "Inno Setup 6/ISCC.exe"))
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source-dir", type=Path, default=Path(__file__).resolve().parents[2])
-    parser.add_argument("--build-dir", type=Path, help="Existing build for tests or preview publication.")
+    parser.add_argument("--build-dir", type=Path, help="Existing build for native tests.")
     parser.add_argument("--version", help="Artifact version selected by the SDLC build.")
     parser.add_argument("--receipt-file", type=Path, help="Write the completed installer result to this file.")
     parser.add_argument("--artifact-directory", type=Path, help="Place the installer and its version manifest in this allocated directory.")
-    parser.add_argument("--accepted-artifacts", help="Use these accepted package files for installation or publication.")
-    parser.add_argument("--install-accepted", action="store_true")
     parser.add_argument("--test-existing-build", action="store_true")
-    parser.add_argument("--publish-installer", action="store_true")
-    parser.add_argument("--repository", default="Ceratops-Code/AuTopsy")
-    parser.add_argument("--release-tag", default=os.environ.get("AUTOPSY_RELEASE_TAG"))
-    parser.add_argument("--release-notes", type=Path, default=os.environ.get("AUTOPSY_RELEASE_NOTES"))
     parser.add_argument("--test-name", default=os.environ.get("AUTOPSY_VIDEO_TEST_NAME"),
                         help="Extra prepackage native scope; in test-only mode, defaults to fork-fixtures.")
     parser.add_argument("--inno-compiler", type=Path, default=Path(inno_default))
     args = parser.parse_args()
-    if sum((args.test_existing_build, args.publish_installer, args.install_accepted)) > 1:
-        parser.error("Choose only one installer operation.")
     if bool(args.artifact_directory) != bool(args.receipt_file):
         parser.error("--artifact-directory and --receipt-file are used together for SDLC builds")
     if args.version and not args.artifact_directory:
         parser.error("--version is supplied by the SDLC build")
-    if args.receipt_file and (args.test_existing_build or args.publish_installer or args.install_accepted):
+    if args.receipt_file and args.test_existing_build:
         parser.error("--receipt-file applies only when building the installer")
     windows = sys.platform == "win32"
     ubuntu = sys.platform.startswith("linux")
     if not windows and not ubuntu:
         parser.error("Use a Windows or Ubuntu build host.")
-    if not windows and (args.test_existing_build or args.publish_installer or args.install_accepted or args.test_name):
+    if not windows and (args.test_existing_build or args.test_name):
         parser.error("These separate installer operations require Windows.")
-    accepted_installer = None
-    accepted_manifest = None
-    if args.accepted_artifacts is not None:
-        if not (args.publish_installer or args.install_accepted):
-            parser.error("--accepted-artifacts requires installation or publication")
-        mapping = json.loads(args.accepted_artifacts)
-        paths = mapping.get("deliverables.packages.windows-installer") if isinstance(mapping, dict) else None
-        if not isinstance(paths, list) or len(paths) != 2 or not all(isinstance(path, str) for path in paths):
-            parser.error("The accepted AuTopsy package must contain its installer and build manifest.")
-        files = [Path(path) for path in paths]
-        installers = [path for path in files if path.match("autopsy-win-*-x64.exe")]
-        if len(installers) != 1 or not all(path.is_absolute() and path.is_file() for path in files):
-            parser.error("The accepted package is missing the AuTopsy Windows installer.")
-        accepted_installer = installers[0]
-        manifest_paths = [path for path in files if path != accepted_installer]
-        manifest_path = manifest_paths[0]
-        if (manifest_path.parent != accepted_installer.parent
-                or (manifest_path.name != "_build-manifest.json"
-                    and not re.fullmatch(r"AuTopsy-[A-Za-z0-9.+-]+-build-manifest\.json", manifest_path.name))):
-            parser.error("The build manifest must belong to the accepted installer directory.")
-        accepted_manifest = manifest_path
-    if args.install_accepted:
-        if accepted_installer is None:
-            parser.error("Installation requires the accepted package.")
-        command = [str(accepted_installer), *WINDOWS_INSTALL_FLAGS]
-        installed = subprocess.run(command, cwd=args.source_dir, capture_output=True, text=True, errors="replace")
-        if installed.returncode:
-            raise RuntimeError(f"Installing {command!r} exited {installed.returncode}; "
-                               f"stdout: {installed.stdout or '<absent>'}; stderr: {installed.stderr or '<absent>'}")
-        print("OK")
-        return
-    if args.publish_installer:
-        if args.test_existing_build or not args.release_tag or not args.release_notes:
-            parser.error("Publication requires a release tag and notes, with no test-only mode.")
-        try:
-            result = publish_installer(args.source_dir, args.build_dir or get_installer_build_directory(),
-                                       args.repository, args.release_tag, args.release_notes,
-                                       accepted_installer=accepted_installer, accepted_manifest=accepted_manifest)
-        except Exception as error:
-            raise RuntimeError(f"Preview publication {args.repository}@{args.release_tag} failed: {error}") from error
-        print(json.dumps(result))
-        return
     if args.test_existing_build:
         print(json.dumps(test_existing_installer_build(args.source_dir, args.build_dir or get_installer_build_directory(),
                                                       args.test_name or "^fork-fixtures$")))
