@@ -203,6 +203,22 @@ def run_behavior_worker(command, environment, app, root, *, timeout_seconds=240,
                         break
                 if time.monotonic() >= deadline:
                     cause = f"Behavior worker exceeded its {timeout_seconds:g}-second deadline."
+                    if sys.platform == "linux" and root.name == "_video-vfr-export" and app.poll() is None:
+                        import signal
+
+                        # This diagnostic runs against the two private test processes only.
+                        try:
+                            operation.send_signal(signal.SIGUSR1)
+                            trace = subprocess.run(
+                                ["sudo", "-n", "gdb", "--batch", "--nx", "-iex", "set debuginfod enabled off",
+                                 "-ex", "set pagination off", "-ex", "bt 32", "-ex", "info threads",
+                                 "-p", str(app.pid)],
+                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                                encoding="utf-8", errors="replace", timeout=22, check=False,
+                            )
+                            cause += f"\nOwned app backtrace (GDB exit {trace.returncode}):\n{trace.stdout[-12000:]}"
+                        except (OSError, subprocess.TimeoutExpired) as error:
+                            cause += f"\nCould not collect owned app backtrace: {error}"
                     break
     finally:
         if operation.poll() is None:
