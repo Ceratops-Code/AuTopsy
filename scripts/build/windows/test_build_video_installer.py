@@ -386,7 +386,7 @@ class InstallerBuildTests(unittest.TestCase):
                             raise InterruptedError("after command")
                         return result
 
-                    branch = "main" if after else "release/local"
+                    branch = "main" if after else "integ"
                     probes = [subprocess.CompletedProcess([], 0, stdout=path) for path in
                               (str(registration), str(registration), branch)]
                     args = ["builder", "--source-dir", str(source), "--inno-compiler", str(inno)]

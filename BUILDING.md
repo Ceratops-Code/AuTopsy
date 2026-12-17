@@ -230,7 +230,7 @@ The application appears as AuTopsy in the desktop menu. The `autopsy-editor` pac
 
 Local Ceratops promotion handles the Windows installer. The GitHub Actions workflow `validate.yml` owns the Ubuntu installer and its qualification. Both platforms use `scripts/build/build_video_installer.py` and a disposable `_installer-build` directory. The hosted Ubuntu builder writes the `.deb` into the `ubuntu-installer` package slot in the runner checkout's shared Git directory. GitHub makes the tested package available for 14 days.
 
-Before merging a release PR from `release/local` to `main`, require both Ubuntu jobs on the current PR revision to pass: **Ubuntu 24.04 x64 installer and media checks** and **Ubuntu 24.04 Wayland screen recording**. Use the artifact from that PR run.
+Before merging a release PR from `integ` to `main`, require both Ubuntu jobs on the current PR revision to pass: **Ubuntu 24.04 x64 installer and media checks** and **Ubuntu 24.04 Wayland screen recording**. Use the artifact from that PR run.
 
 The Ubuntu installer job installs the `.deb` and opens the editor on a private Xorg display. A second job, `test-ubuntu-wayland`, installs the same uploaded package in a private GNOME Wayland desktop. It checks that dismissing the picker leaves no file and that **Stop and Add** inserts a playable recording at the edit cursor. The installer job imports real media files and checks exported MP4 and MKV streams, audio and picture timing, variable frame rates, and the supported encoder presets. The hosted Windows installer job also installs its candidate and runs the same audio-import and video-export timing check before uploading the installer. On both platforms video export calls Conan's FFmpeg libraries directly. The installers also include the FFmpeg and FFprobe commands used for media preparation, relinking, recording, and the test fixtures.
 
@@ -657,7 +657,7 @@ build. A Windows job stops compiler children when their worker exits.
 
 Direct builds publish the EXE to the Git common directory under
 `ceratops/artifacts/worktrees/<checkout>/members/packages/windows-installer/<version>/native`.
-On `release/local`, the pool is `beta-stable/members/packages`.
+On `integ`, the pool is `beta-stable/members/packages`.
 The package version maps AuTopsy previews to standard beta versions, such as
 `3.7.10b2` for `3.7.10-autopsy.2`. The installer retains the public version from
 `resources/autopsy-release.json`. If the destination already exists, the build
@@ -672,7 +672,7 @@ the repository checks. Manual runs also build the Windows installer by default.
 Disable **Build the unsigned Windows installer after the checks** to omit that
 installer from a manual run.
 For example, run
-`gh workflow run validate.yml --ref release/local -f build_installer=false`.
+`gh workflow run validate.yml --ref integ -f build_installer=false`.
 Its repository checks precede the installer job. The builder runs its native
 project-compatibility case before packaging, against pinned portable Audacity
 consumers. On a GitHub-hosted Windows runner, the preview, retiming, navigation,
