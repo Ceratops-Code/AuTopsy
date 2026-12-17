@@ -215,7 +215,11 @@ to configure AuTopsy.
 
 ### Ubuntu 24.04 installer
 
-Download the `AuTopsy-Ubuntu-24.04-amd64` artifact from a completed GitHub Actions run and extract the `.deb` from it. In the directory containing the package, run:
+Download the `.deb` from the **Assets** section of
+[AuTopsy Releases](https://github.com/Ceratops-Code/AuTopsy/releases).
+For development builds, extract it from the `AuTopsy-Ubuntu-24.04-amd64`
+artifact of a completed GitHub Actions run. From the package directory,
+install it and launch the editor.
 
 ```sh
 sudo apt install ./autopsy-editor_*_amd64.deb
@@ -229,6 +233,26 @@ Local Ceratops promotion handles the Windows installer. The GitHub Actions workf
 Before merging a release PR from `integ` to `main`, require both Ubuntu jobs on the current PR revision to pass: **Ubuntu 24.04 x64 installer and media checks** and **Ubuntu 24.04 Wayland screen recording**. Use the artifact from that PR run.
 
 The Ubuntu installer job installs the `.deb` and opens the editor on a private Xorg display. A second job, `test-ubuntu-wayland`, installs the same uploaded package in a private GNOME Wayland desktop. It checks that dismissing the picker leaves no file and that **Stop and Add** inserts a playable recording at the edit cursor. The installer job imports real media files and checks exported MP4 and MKV streams, audio and picture timing, variable frame rates, and the supported encoder presets. The hosted Windows installer job also installs its candidate and runs the same audio-import and video-export timing check before uploading the installer. On both platforms video export calls Conan's FFmpeg libraries directly. The installers also include the FFmpeg and FFprobe commands used for media preparation, relinking, recording, and the test fixtures.
+
+## Publishing a stable release
+
+After the versioned source reaches `main`, open **Actions → Release → Run
+workflow**. Select `main` and enter the version in
+`resources/autopsy-release.json`, such as `1.0.0`, without the `v` prefix.
+The run qualifies the revision selected when you start it. It builds the
+unsigned Windows installer and the Ubuntu package and runs the Wayland
+check against that package.
+
+The publish job downloads the installers from that run into its temporary
+directory and checks their hashes. It attaches both files to a draft release
+and publishes it once both assets match. GitHub removes the job's temporary
+files at completion. The Actions artifacts expire after 14 days. Users
+download the published installers from the release page.
+
+If publishing fails, rerun the failed job in the original Release run while
+its artifacts are available. The job uses the existing draft and uploads any
+missing assets. A tag or completed asset with different contents stops the
+job so the discrepancy can be investigated.
 
 ## Advanced
 
@@ -409,8 +433,8 @@ The distributable is `_build/package/autopsy-win-<version>-<content-id>-x64.exe`
 Install that installer into `%ProgramFiles%\AuTopsy`; do not copy a build tree
 or run `cmake --install` against the installed application. The packaging
 target uses that command only inside its disposable private staging directory.
-The installer is also the asset attached to GitHub Releases. Source archives
-are provided by GitHub for GPL access, not used for local deployment.
+The stable Release workflow attaches the Windows installer and Ubuntu package.
+GitHub also provides the source archives for GPL access.
 `BuildInnoSetupInstaller.cmake` owns `_build/innosetup`, recreates it for each
 package, stops on failed staging, and removes it after success or failure.
 It publishes completed installers atomically in `_build/package`, with a content
@@ -660,23 +684,14 @@ playback checks. The workflow saves the build’s JSON stdout for upload with it
 unsigned installer. Both files are retained for 14 days.
 Signing is a separate service approval and is not claimed by this job.
 
-The `deliverables.packages.windows-installer.actions.publish` operation consumes
-the accepted installer and `AuTopsy-<version>-build-manifest.json` from Git's common
-`ceratops/artifacts/` store. The Ceratops package build writes both files to
-`{artifact_directory}` and reports their names to `{build_receipt}`.
+Ceratops declares the Windows installer as the output of `deliverables.apps.autopsy`.
+The app's build action writes the installer and its build manifest to
+the allocated `{artifact_directory}` in Git's common `ceratops/artifacts/` store.
+It reports both filenames in `{build_receipt}`.
 Ceratops commits the build receipt and check summary under `.ceratops/build/`.
-App installation runs
-the accepted executable. The public preview version comes from
-`resources/autopsy-release.json`. Set `AUTOPSY_RELEASE_TAG` and `AUTOPSY_RELEASE_NOTES`
-to select the preview tag and a local UTF-8 notes file. The tag names the original
-build revision, including when later test/documentation commits have advanced
-main. The operation creates a draft only when needed, uploads just those two
-accepted files, checks GitHub's asset digests, then makes the preview public.
-Repeated calls inspect live release state and perform only missing effects;
-conflicting tags/assets stop publication. It preserves the original build
-acceptance and does not compile or install an application.
-The installer directory setting is independent of the native test-session
-settings; selecting a package for publication does not schedule desktop tests.
+For local Windows deployment, Ceratops selects and checks the accepted build receipt and
+passes its exact executable, build version, target and destination to the app’s install
+action. The install action invokes Inno Setup and records the result.
 
 Every new installer runs `fork-fixtures` after compilation and before packaging,
 without opening AuTopsy. The reported build data records its result and source
@@ -687,9 +702,8 @@ The package build operation declares CMake, CTest and the Windows Inno Setup
 compiler (`ISCC.exe`) alongside `uv`. `scripts/pyproject.toml` and `scripts/uv.lock`
 supply the pinned CMake/CTest environment through `uv`; the builder discovers ISCC on PATH or in the standard
 per-user and machine-wide Inno Setup 6 locations. `AUTOPSY_INNO_COMPILER` selects
-an explicit compiler, and `--inno-compiler` overrides this setting. The separate
-test-only and preview publication modes accept `--build-dir` to select an
-existing build and recognize the `AUTOPSY_INSTALLER_BUILD_DIR` default.
+an explicit compiler, and `--inno-compiler` overrides this setting. The test-only mode accepts `--build-dir` to select an existing build and
+recognizes the `AUTOPSY_INSTALLER_BUILD_DIR` default.
 Both application and portable C++ tests use the single Catch2 3.16.1 pin in
 `cmake-proxies/cmake-modules/AudacityTesting.cmake`, with Catch2's compiled main.
 Setting both `AUTOPSY_VIDEO_BUILD_DIR` and `AUTOPSY_VIDEO_TEST_NAME` selects only

@@ -72,6 +72,7 @@ namespace {
 namespace fs = std::filesystem;
 constexpr auto WorkspaceKey = "/VideoExport/Workspace";
 constexpr auto OwnerSignature = "AuTopsy video export 1";
+AudacityProject *projectExportingVideo{};
 
 #ifdef _WIN32
 struct CloseNativeHandle {
@@ -1335,11 +1336,21 @@ void RecordVideoToFile(const std::vector<wxString> &arguments,
    }
 }
 
+bool IsVideoExportInProgress(const AudacityProject &project)
+{
+   return projectExportingVideo == &project;
+}
+
 bool ExportMix(AudacityProject &project, const VideoTimeline::Timeline &inputTimeline,
    double projectVideoDuration, const wxString &destination, bool overwrite, wxWindow *parent,
    const ExportSettings &settings, double projectAudioStart)
 {
    ClipActions::MediaDialogCommandGuard commands;
+   // Export dialogs dispatch GUI events. Keep the project's preview from
+   // making synchronous player calls while those dialogs are active.
+   if (projectExportingVideo)
+      throw std::runtime_error("A video export is already running.");
+   const auto restoreExport = valueRestorer(projectExportingVideo, &project);
    RequireUsableExportSettings(settings);
    // Clip-only exports keep their selected picture and its fades, while mixing
    // the audible project audio over the original project-time window.
