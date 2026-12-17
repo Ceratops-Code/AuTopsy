@@ -158,7 +158,7 @@ jobs:
   build-ubuntu-installer:
     name: Ubuntu 24.04 x64 installer and media checks
     if: (github.event_name == 'workflow_dispatch' && inputs.build_ubuntu_installer) || (github.event_name == 'pull_request' && github.base_ref == 'main')
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 120
     steps:
       - name: Check out repository
@@ -194,7 +194,7 @@ jobs:
   test-ubuntu-wayland:
     name: Ubuntu 24.04 Wayland screen recording
     needs: build-ubuntu-installer
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 20
     steps:
       - name: Check out repository
