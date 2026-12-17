@@ -870,7 +870,7 @@ def main() -> None:
         package = args.artifact_directory.resolve(strict=True)
     else:
         store = common / "ceratops" / "artifacts"
-        pool = store / "beta-stable" if git_paths[2] == "release/local" else store / "worktrees" / checkout
+        pool = store / "beta-stable" if git_paths[2] == "integ" else store / "worktrees" / checkout
         package = pool / "members" / "packages" / package_type / version / "native"
         if package.resolve() != package or package.is_symlink() or package.is_junction():
             raise RuntimeError(f"Unsafe installer destination: {package}")
