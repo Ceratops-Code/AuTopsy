@@ -71,9 +71,10 @@ jobs:
         run: uv sync --project scripts --locked
       - name: Check shell scripts
         # Vendored library scripts retain their upstream policy, matching SDLC.
+        shell: bash
         run: >-
-          uv run --project scripts --locked python -c
-          "import subprocess; paths = subprocess.check_output(['git', 'ls-files', '-z', '--', '*.sh', ':(exclude)lib-src/**']).split(b'\0'); subprocess.run(['shellcheck', '--severity=error', '--', *[path.decode('utf-8') for path in paths if path]], check=True)"
+          uv run --project scripts --locked git -c
+          "alias.check-sh=!bash -o pipefail -c 'git ls-files -z -- \"*.sh\" \":(exclude)lib-src/**\" | xargs -0 -r shellcheck --severity=error --'" check-sh
       - name: Check Markdown
         run: npm --prefix scripts run lint:markdown
       - name: Check Python style
