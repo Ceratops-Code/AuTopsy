@@ -1,4 +1,4 @@
-version: 5
+version: 6
 kind: ceratops-sdlc
 repository:
   tools:
@@ -77,141 +77,89 @@ repository:
           requires:
             tools: [uv, shellcheck]
           validation-tools: [shellcheck]
-          check-results:
-            result-owner: operation
-            product-inputs:
-              - au4/buildscripts/ci/learn/make_playlists_info_file.sh
-              - au4/buildscripts/ci/learn/push_file_to_s3.sh
-              - au4/buildscripts/ci/linux/ci_all.sh
-              - au4/buildscripts/ci/linux/make_appimage.sh
-              - au4/buildscripts/ci/linux/setup.sh
-              - au4/buildscripts/ci/macos/setup.sh
-              - au4/buildscripts/ci/tools/s3_install.sh
-              - au4/buildscripts/ci/windows/ci_all.sh
-              - au4/buildscripts/packaging/Linux+BSD/mscore.1.preview.sh
-              - au4/buildscripts/packaging/MacOS/make_dmg.sh
-              - linux/AppImage/AppRun.sh
-              - linux/AppImage/apprun-hooks/00-preserve-environment.sh
-              - linux/AppImage/apprun-hooks/install-url-handler.sh
-              - linux/AppImage/apprun-hooks/setup-gtk2-theme.sh
-              - linux/audacity.sh
-              - linux/check_dependencies.sh
-              - linux/create_appimage.sh
-              - linux/packages/arch/dependencies.sh
-              - linux/packages/arch/entrypoint.sh
-              - linux/packages/build_package.sh
-              - linux/packages/build_packages.sh
-              - linux/packages/fedora34/dependencies.sh
-              - linux/packages/fedora34/entrypoint.sh
-              - linux/packages/prepare_offline_dependencies.sh
-              - linux/packages/ubuntu-20.04/dependencies.sh
-              - linux/packages/ubuntu-20.04/entrypoint.sh
-              - linux/ubuntu-focal/dependencies.sh
-              - linux/ubuntu-focal/entrypoint.sh
-              - locale/diagnostics.sh
-              - locale/no_id.sh
-              - locale/update_po_files.sh
-              - modules/import-export/mod-ffmpeg/lib-ffmpeg-support/generator/generate_headers.sh
-              - scripts/build/macOS/build_universal.sh
-              - scripts/build/macOS/hdiutil_wrapper.sh
-            check-inputs: [.ceratops/sdlc/sdlc.yml, scripts/pyproject.toml, .shellcheckrc, '**/.shellcheckrc']
-            dependencies: [scripts/uv.lock]
-            tools: [uv, shellcheck]
+          result-reusal:
+            tracked-files:
+              run: [git, ls-files, -z, --, "*.sh", ":(exclude)lib-src/**"]
+            tracked-setup-files:
+              - ".ceratops/sdlc/sdlc.yml"
+              - "scripts/pyproject.toml"
+              - ".shellcheckrc"
+              - "**/.shellcheckrc"
+              - required: "scripts/uv.lock"
+            tracked-tools: [uv, shellcheck]
           steps:
             - run:
-                - uv
-                - run
-                - --project
-                - scripts
-                - --locked
-                - shellcheck
-                - --severity=error
-                - --
-                - au4/buildscripts/ci/learn/make_playlists_info_file.sh
-                - au4/buildscripts/ci/learn/push_file_to_s3.sh
-                - au4/buildscripts/ci/linux/ci_all.sh
-                - au4/buildscripts/ci/linux/make_appimage.sh
-                - au4/buildscripts/ci/linux/setup.sh
-                - au4/buildscripts/ci/macos/setup.sh
-                - au4/buildscripts/ci/tools/s3_install.sh
-                - au4/buildscripts/ci/windows/ci_all.sh
-                - au4/buildscripts/packaging/Linux+BSD/mscore.1.preview.sh
-                - au4/buildscripts/packaging/MacOS/make_dmg.sh
-                - linux/AppImage/AppRun.sh
-                - linux/AppImage/apprun-hooks/00-preserve-environment.sh
-                - linux/AppImage/apprun-hooks/install-url-handler.sh
-                - linux/AppImage/apprun-hooks/setup-gtk2-theme.sh
-                - linux/audacity.sh
-                - linux/check_dependencies.sh
-                - linux/create_appimage.sh
-                - linux/packages/arch/dependencies.sh
-                - linux/packages/arch/entrypoint.sh
-                - linux/packages/build_package.sh
-                - linux/packages/build_packages.sh
-                - linux/packages/fedora34/dependencies.sh
-                - linux/packages/fedora34/entrypoint.sh
-                - linux/packages/prepare_offline_dependencies.sh
-                - linux/packages/ubuntu-20.04/dependencies.sh
-                - linux/packages/ubuntu-20.04/entrypoint.sh
-                - linux/ubuntu-focal/dependencies.sh
-                - linux/ubuntu-focal/entrypoint.sh
-                - locale/diagnostics.sh
-                - locale/no_id.sh
-                - locale/update_po_files.sh
-                - modules/import-export/mod-ffmpeg/lib-ffmpeg-support/generator/generate_headers.sh
-                - scripts/build/macOS/build_universal.sh
-                - scripts/build/macOS/hdiutil_wrapper.sh
+                - "uv"
+                - "run"
+                - "--project"
+                - "scripts"
+                - "--locked"
+                - "git"
+                - "-c"
+                - "alias.check-sh=!bash -o pipefail -c 'git ls-files -z -- \"*.sh\" \":(exclude)lib-src/**\" | xargs -0 -r shellcheck --severity=error --'"
+                - "check-sh"
         npm-markdown-lint:
           requires:
             tools: [node, npm]
           validation-tools: [npm-markdown-lint]
-          check-results:
-            result-owner: operation
-            product-inputs: [README.md, AGENTS.md, BUILDING.md, CONTRIBUTING.md, CODE_OF_CONDUCT.md]
-            check-inputs: [.ceratops/sdlc/sdlc.yml, scripts/package.json, scripts/.markdownlint.json]
-            dependencies: [scripts/package-lock.json]
-            tools: [node, npm]
+          result-reusal:
+            tracked-files: [README.md, AGENTS.md, BUILDING.md, CONTRIBUTING.md, CODE_OF_CONDUCT.md]
+            tracked-setup-files:
+              - ".ceratops/sdlc/sdlc.yml"
+              - "scripts/package.json"
+              - "scripts/.markdownlint.json"
+              - required: "scripts/package-lock.json"
+            tracked-tools: [node, npm]
           steps:
             - run: [npm, --prefix, scripts, run, lint:markdown]
         ruff:
           requires:
             tools: [uv, python]
           validation-tools: [ruff]
-          check-results:
-            result-owner: operation
-            product-inputs: [scripts/**/*.py, '**/*.pyi']
-            check-inputs: [.ceratops/sdlc/sdlc.yml, scripts/pyproject.toml, .gitignore, '**/.gitignore']
-            dependencies: [scripts/uv.lock]
-            environment: [UV_OFFLINE, UV_PYTHON, UV_PYTHON_PREFERENCE]
-            tools: [uv, python]
+          result-reusal:
+            tracked-files: [scripts/**/*.py, '**/*.pyi']
+            tracked-setup-files:
+              - ".ceratops/sdlc/sdlc.yml"
+              - "scripts/pyproject.toml"
+              - ".gitignore"
+              - "**/.gitignore"
+              - required: "scripts/uv.lock"
+            tracked-env-variables: [UV_OFFLINE, UV_PYTHON, UV_PYTHON_PREFERENCE]
+            tracked-tools: [uv, python]
           steps:
             - run: [uv, run, --project, scripts, --locked, python, -m, ruff, check, ., --config, scripts/pyproject.toml]
         mypy:
           requires:
             tools: [uv, python]
           validation-tools: [mypy]
-          check-results:
-            result-owner: operation
-            product-inputs: [scripts/**/*.py, '**/*.pyi']
-            check-inputs: [.ceratops/sdlc/sdlc.yml, scripts/pyproject.toml, .gitignore, '**/.gitignore']
-            dependencies: [scripts/uv.lock]
-            environment: [UV_OFFLINE, UV_PYTHON, UV_PYTHON_PREFERENCE, MYPYPATH]
-            tools: [uv, python]
+          result-reusal:
+            tracked-files: [scripts/**/*.py, '**/*.pyi']
+            tracked-setup-files:
+              - ".ceratops/sdlc/sdlc.yml"
+              - "scripts/pyproject.toml"
+              - ".gitignore"
+              - "**/.gitignore"
+              - required: "scripts/uv.lock"
+            tracked-env-variables: [UV_OFFLINE, UV_PYTHON, UV_PYTHON_PREFERENCE, MYPYPATH]
+            tracked-tools: [uv, python]
           steps:
             - run: [uv, run, --project, scripts, --locked, python, -m, mypy, --config-file, scripts/pyproject.toml]
         actionlint:
           requires:
             tools: [uv, python]
           validation-tools: [actionlint]
-          check-results:
-            result-owner: operation
-            product-inputs: [.github/workflows/*.yml, .github/workflows/*.yaml, .github/actions/**]
-            check-inputs: [.ceratops/sdlc/sdlc.yml, scripts/pyproject.toml, scripts/run-actionlint.py, .github/actionlint.yaml,
-                  .github/actionlint.yml]
-            dependencies: [scripts/uv.lock]
-            environment: [UV_OFFLINE, UV_PYTHON, UV_PYTHON_PREFERENCE, GITHUB_EVENT_NAME, GITHUB_EVENT_PATH,
+          result-reusal:
+            tracked-files: [.github/workflows/*.yml, .github/workflows/*.yaml, .github/actions/**]
+            tracked-setup-files:
+              - ".ceratops/sdlc/sdlc.yml"
+              - "scripts/pyproject.toml"
+              - "scripts/run-actionlint.py"
+              - ".github/actionlint.yaml"
+              - ".github/actionlint.yml"
+              - required: "scripts/uv.lock"
+            tracked-env-variables: [UV_OFFLINE, UV_PYTHON, UV_PYTHON_PREFERENCE, GITHUB_EVENT_NAME, GITHUB_EVENT_PATH,
                   GITHUB_ACTIONS]
-            tools: [uv, python]
+            tracked-tools: [uv, python]
           steps:
             - run: [uv, run, --project, scripts, --locked, python, scripts/run-actionlint.py]
         tests:
@@ -323,9 +271,9 @@ deliverables:
                 tools: []
               no-op: Each prerequisite installer build checks its synthetic media before packaging; repository tests
                 cover the portable feature models and builder.
-        install:
+        deploy:
           requires:
-            tools: [uv]
+            tools: []
+          parameters: [artifact_path]
           steps:
-            - run: [uv, run, --project, scripts, --locked, python, scripts/build/build_video_installer.py,
-                    --install-accepted, --accepted-artifacts, '{artifacts}']
+            - run: ["{{parameters.artifact_path}}", /VERYSILENT, /SUPPRESSMSGBOXES, /NORESTART]

@@ -776,8 +776,7 @@ def main() -> None:
     parser.add_argument("--version", help="Artifact version selected by the SDLC build.")
     parser.add_argument("--receipt-file", type=Path, help="Write the completed installer result to this file.")
     parser.add_argument("--artifact-directory", type=Path, help="Place the installer and its version manifest in this allocated directory.")
-    parser.add_argument("--accepted-artifacts", help="Use these accepted package files for installation or publication.")
-    parser.add_argument("--install-accepted", action="store_true")
+    parser.add_argument("--accepted-artifacts", help="Use these accepted package files for publication.")
     parser.add_argument("--test-existing-build", action="store_true")
     parser.add_argument("--publish-installer", action="store_true")
     parser.add_argument("--repository", default="Ceratops-Code/AuTopsy")
@@ -787,25 +786,25 @@ def main() -> None:
                         help="Extra prepackage native scope; in test-only mode, defaults to fork-fixtures.")
     parser.add_argument("--inno-compiler", type=Path, default=Path(inno_default))
     args = parser.parse_args()
-    if sum((args.test_existing_build, args.publish_installer, args.install_accepted)) > 1:
+    if args.test_existing_build and args.publish_installer:
         parser.error("Choose only one installer operation.")
     if bool(args.artifact_directory) != bool(args.receipt_file):
         parser.error("--artifact-directory and --receipt-file are used together for SDLC builds")
     if args.version and not args.artifact_directory:
         parser.error("--version is supplied by the SDLC build")
-    if args.receipt_file and (args.test_existing_build or args.publish_installer or args.install_accepted):
+    if args.receipt_file and (args.test_existing_build or args.publish_installer):
         parser.error("--receipt-file applies only when building the installer")
     windows = sys.platform == "win32"
     ubuntu = sys.platform.startswith("linux")
     if not windows and not ubuntu:
         parser.error("Use a Windows or Ubuntu build host.")
-    if not windows and (args.test_existing_build or args.publish_installer or args.install_accepted or args.test_name):
+    if not windows and (args.test_existing_build or args.publish_installer or args.test_name):
         parser.error("These separate installer operations require Windows.")
     accepted_installer = None
     accepted_manifest = None
     if args.accepted_artifacts is not None:
-        if not (args.publish_installer or args.install_accepted):
-            parser.error("--accepted-artifacts requires installation or publication")
+        if not args.publish_installer:
+            parser.error("--accepted-artifacts requires publication")
         mapping = json.loads(args.accepted_artifacts)
         paths = mapping.get("deliverables.packages.windows-installer") if isinstance(mapping, dict) else None
         if not isinstance(paths, list) or len(paths) != 2 or not all(isinstance(path, str) for path in paths):
@@ -822,16 +821,6 @@ def main() -> None:
                     and not re.fullmatch(r"AuTopsy-[A-Za-z0-9.+-]+-build-manifest\.json", manifest_path.name))):
             parser.error("The build manifest must belong to the accepted installer directory.")
         accepted_manifest = manifest_path
-    if args.install_accepted:
-        if accepted_installer is None:
-            parser.error("Installation requires the accepted package.")
-        command = [str(accepted_installer), *WINDOWS_INSTALL_FLAGS]
-        installed = subprocess.run(command, cwd=args.source_dir, capture_output=True, text=True, errors="replace")
-        if installed.returncode:
-            raise RuntimeError(f"Installing {command!r} exited {installed.returncode}; "
-                               f"stdout: {installed.stdout or '<absent>'}; stderr: {installed.stderr or '<absent>'}")
-        print("OK")
-        return
     if args.publish_installer:
         if args.test_existing_build or not args.release_tag or not args.release_notes:
             parser.error("Publication requires a release tag and notes, with no test-only mode.")

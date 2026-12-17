@@ -199,15 +199,6 @@ class InstallerBuildTests(unittest.TestCase):
                     self.assertEqual(result["installationArtifactPath"], installer.name)
                     self.assertEqual({p["path"] for p in result["artifacts"]}, {installer.name, manifest.name})
                     self.assertEqual(result["schema"], "ceratops-builder-output")
-            installer.write_bytes(b"test installer")
-            manifest.write_text("{}", encoding="utf-8")
-            inputs = json.dumps({"deliverables.packages.windows-installer": [str(installer), str(manifest)]})
-            with (mock.patch.object(builder.sys, "argv", ["delivery", "--install-accepted", "--accepted-artifacts", inputs]),
-                  mock.patch.object(builder.sys, "platform", "win32"), mock.patch("builtins.print"),
-                  mock.patch.object(builder.shutil, "which", return_value=None),
-                  mock.patch.object(builder.subprocess, "run", return_value=mock.Mock(returncode=0)) as install):
-                builder.main()
-                self.assertEqual(install.call_args.args[0][0], str(installer))
             user_compiler.unlink()
             probes = [subprocess.CompletedProcess([], 0, stdout=path) for path in (str(registration), str(registration), "main")]
             with (mock.patch.object(os, "environ", {"LOCALAPPDATA": str(root / "user"), "ProgramFiles(x86)": str(root / "machine")}),
