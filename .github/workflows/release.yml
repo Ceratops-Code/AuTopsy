@@ -82,10 +82,21 @@ jobs:
           windows="autopsy-win-$VERSION-x64.exe"
           ubuntu="autopsy-editor_${VERSION}_amd64.deb"
           work="$RUNNER_TEMP/autopsy-release"
-          windows_file="$work/windows/$windows"
+          # The Windows artifact keeps the paths under the upload's common ancestor.
+          shopt -s dotglob globstar nullglob
+          windows_files=("$work/windows"/**/"$windows")
+          windows_manifests=("$work/windows"/**/_build-manifest.json)
+          if ((${#windows_files[@]} != 1 || ${#windows_manifests[@]} != 1)); then
+            echo "::error::The Windows artifact must contain one installer and one build manifest."
+            exit 1
+          fi
+          windows_file=${windows_files[0]}
+          windows_manifest=${windows_manifests[0]}
           ubuntu_file="$work/ubuntu/$ubuntu"
-          test -s "$windows_file"
-          test -s "$ubuntu_file"
+          if [[ ! -s "$windows_file" || ! -s "$windows_manifest" || ! -s "$ubuntu_file" ]]; then
+            echo "::error::An installer or the Windows build manifest is missing or empty."
+            exit 1
+          fi
           windows_hash=$(sha256sum "$windows_file" | cut -d ' ' -f 1)
           ubuntu_hash=$(sha256sum "$ubuntu_file" | cut -d ' ' -f 1)
           jq -e --arg revision "$GITHUB_SHA" --arg version "$VERSION" \
@@ -94,7 +105,7 @@ jobs:
               .source_revision == $revision and .source_dirty == false and
               .product_version == $version and .artifact_version == $version and
               .filename == $filename and .sha256 == $hash
-            ' "$work/windows/_build-manifest.json" >/dev/null
+            ' "$windows_manifest" >/dev/null
           if [[ "$ubuntu_hash" != "$UBUNTU_SHA256" ]]; then
             echo "::error::The Ubuntu installer differs from the qualified package."
             exit 1
