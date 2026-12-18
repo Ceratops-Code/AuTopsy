@@ -112,7 +112,7 @@ jobs:
     if: (github.event_name == 'workflow_dispatch' && inputs.build_installer) || (github.event_name == 'pull_request' && github.base_ref == 'main')
     needs: validate-repository
     # The installer pins the Visual Studio 2022 CMake generator.
-    runs-on: windows-2022
+    runs-on: windows-2025
     timeout-minutes: 360
     steps:
       - name: Check out repository
