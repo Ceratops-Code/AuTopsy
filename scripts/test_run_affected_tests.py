@@ -724,7 +724,7 @@ class SelectionTests(unittest.TestCase):
             children["application"]["original_run"] = "f" * 32
             with self.assertRaisesRegex(RuntimeError, "disagree"):
                 runner.read_native_acceptance("1: " + json.dumps(value), test, build)
-            rejection = {"name": "fork-display-rejection",
+            rejection: dict[str, Any] = {"name": "fork-display-rejection",
                          "command": ["python", "test_fork_features.py", "--case", "branding", "--reject-display"]}
             with patch.object(runner, "run_command", return_value="display-rejection: PASS\n") as command:
                 for _ in range(2):
