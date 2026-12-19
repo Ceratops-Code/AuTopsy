@@ -24,7 +24,14 @@ audacity_find_package(wxWidgets REQUIRED FIND_PACKAGE_OPTIONS COMPONENTS adv bas
 
 audacity_find_package(libmp3lame REQUIRED)
 
-audacity_find_package(mpg123 OPTION_NAME libmpg123)
+if(autopsy_package_ubuntu)
+   # System libmpv uses the distribution's mpg123 ABI through libopenmpt.
+   # Bundling an older library with the same SONAME breaks media import.
+   set(${_OPT}use_libmpg123 "system" CACHE STRING "Use system mpg123 for the Ubuntu package" FORCE)
+   audacity_find_package(mpg123 REQUIRED OPTION_NAME libmpg123)
+else()
+   audacity_find_package(mpg123 OPTION_NAME libmpg123)
+endif()
 
 audacity_find_package(libid3tag)
 
