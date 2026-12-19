@@ -268,12 +268,13 @@ jobs:
           processes=("$!")
           wireplumber &
           processes+=("$!")
-          gnome-shell --wayland --headless --virtual-monitor=1280x800 --sm-disable \
+          gnome-shell --wayland --headless --virtual-monitor=1280x800 \
             --wayland-display="$WAYLAND_DISPLAY" >"$XDG_RUNTIME_DIR/_shell.log" 2>&1 &
           processes+=("$!")
           trap 'kill "${processes[@]}" 2>/dev/null || true; wait || true; cat "$XDG_RUNTIME_DIR/_shell.log"' EXIT
 
           for attempt in {1..60}; do
+            kill -0 "${processes[2]}"
             if [[ -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" && -S "$PIPEWIRE_RUNTIME_DIR/pipewire-0" ]]; then
               break
             fi
