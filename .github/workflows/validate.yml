@@ -199,13 +199,16 @@ jobs:
       - name: Install Ubuntu build and display tools
         run: |
           sudo apt-get update
-          sudo apt-get install --no-install-recommends -y build-essential ninja-build nasm yasm pkg-config \
+          sudo apt-get install --no-install-recommends -y build-essential gcc-13 g++-13 ninja-build nasm yasm pkg-config \
             gettext dpkg-dev xauth xvfb libasound2-dev libjack-jackd2-dev libgtk2.0-dev libmpv-dev \
             libcurl4-openssl-dev libpulse-dev libudev-dev libdbus-1-dev libgl1-mesa-dev \
             libva-dev libvdpau-dev libxrandr-dev libportal-dev
       - name: Build, install, and exercise the Ubuntu package
         id: installer
         env:
+          # The inherited m4/gnulib sources require the pre-C23 compiler default.
+          CC: gcc-13
+          CXX: g++-13
           AUTOPSY_CONAN_INSTALL_SYSTEM_PACKAGES: "1"
         shell: bash
         run: |
