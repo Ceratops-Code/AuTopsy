@@ -27,7 +27,7 @@ OWNER = "AuTopsy Windows video dependencies 1"
 _process_job: int | None = None
 SDK_INPUTS = {
     "mpv": {
-        "url": "https://github.com/shinchiro/mpv-winbuild-cmake/releases/download/20261021/mpv-dev-x86_64-20261021-git-e471496c56.7z",
+        "url": "https://github.com/shinchiro/mpv-winbuild-cmake/releases/download/20261210/mpv-dev-x86_64-20261210-git-e471496c56.7z",
         "sha256": "efc719eff3dc5954b4a5efc800632808bcec01cc9034940dd14e5eb7fe9ea633",
         "files": ["include/mpv/client.h", "libmpv-2.dll"],
         "kind": "7z",
