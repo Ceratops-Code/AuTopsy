@@ -400,7 +400,7 @@ Pass `-Daudacity_use_vst3sdk=system` to CMake. CMake will build the SDK during t
 
 The video module is opt-in, so the base build does not require video SDKs.
 The configuration below enables the AuTopsy video features explicitly. The
-[Ubuntu package](#ubuntu-2404-installer) enables the same feature at build time.
+[Ubuntu package](#ubuntu-2604-installer) enables the same feature at build time.
 
 Use the C++ workload and Windows SDK from Visual Studio 2022, and an extracted
 64-bit libmpv development package matching the build architecture. The package
