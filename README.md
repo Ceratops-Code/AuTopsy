@@ -44,7 +44,7 @@ The audio engine and its established editing tools come from Audacity:
 
 ## Users
 
-Download the Windows x64 installer or the Ubuntu 24.04 amd64 package from
+Download the Windows x64 installer or the Ubuntu 26.04 amd64 package from
 the **Assets** section of [AuTopsy Releases](https://github.com/Ceratops-Code/AuTopsy/releases).
 
 To remove picture edges, right-click a video clip and choose **Crop Picture...**.
@@ -98,12 +98,12 @@ Ordinary audio stays in standard AUP3 tracks, so stock Audacity opens it without
 the optional group headers.
 Local deployments use the installer, including locally built releases. On
 Windows, the installed program is `%ProgramFiles%\AuTopsy\AuTopsy.exe`. On
-Ubuntu 24.04, install the [Ubuntu package](BUILDING.md#ubuntu-2404-installer)
+Ubuntu 26.04, install the [Ubuntu package](BUILDING.md#ubuntu-2604-installer)
 and launch **AuTopsy** from the desktop menu. See the video guide below for picture editing
 and [AuTopsy issues](https://github.com/Ceratops-Code/AuTopsy/issues) for support.
 The inherited audio tools are covered by the
 [upstream Audacity manual](https://manual.audacityteam.org/).
-The video extension runs on Windows and Ubuntu 24.04. Video source files stay
+The video extension runs on Windows and Ubuntu 26.04. Video source files stay
 external to the saved project.
 To locate a moved source, stop playback, choose **File > Relink Video Media...**,
 select the old source and then its replacement file. Clip positions, trims and

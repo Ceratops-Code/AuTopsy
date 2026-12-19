@@ -169,7 +169,7 @@ jobs:
             ${{ steps.installer.outputs.manifest }}
 
   build-ubuntu-installer:
-    name: Ubuntu 24.04 x64 installer and media checks
+    name: Ubuntu 26.04 x64 installer and media checks
     if: (github.event_name == 'workflow_dispatch' && inputs.build_ubuntu_installer) || (github.event_name == 'pull_request' && github.base_ref == 'main')
     runs-on: ubuntu-26.04
     timeout-minutes: 120
@@ -203,14 +203,14 @@ jobs:
       - name: Upload the tested Ubuntu installer
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: AuTopsy-Ubuntu-24.04-amd64
+          name: AuTopsy-Ubuntu-26.04-amd64
           if-no-files-found: error
           include-hidden-files: true
           retention-days: 14
           path: ${{ steps.installer.outputs.installer }}
 
   test-ubuntu-wayland:
-    name: Ubuntu 24.04 Wayland screen recording
+    name: Ubuntu 26.04 Wayland screen recording
     needs: build-ubuntu-installer
     runs-on: ubuntu-26.04
     timeout-minutes: 20
@@ -222,7 +222,7 @@ jobs:
       - name: Download this run's Ubuntu installer
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: AuTopsy-Ubuntu-24.04-amd64
+          name: AuTopsy-Ubuntu-26.04-amd64
           path: ${{ runner.temp }}
       - name: Prepare the isolated Ubuntu desktop
         run: |
