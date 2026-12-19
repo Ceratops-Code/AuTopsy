@@ -258,9 +258,9 @@ jobs:
           export WAYLAND_DISPLAY=autopsy-test GTK_A11Y=atspi LIBGL_ALWAYS_SOFTWARE=1
           work="$(dirname "$GITHUB_WORKSPACE")/tmp/$(basename "$GITHUB_WORKSPACE")/primary/_installer-build/ubuntu-installer/_fork-tests"
           install -d -m 700 "$work"
-          export XDG_RUNTIME_DIR="$work"
-          # Unix sockets, including pipewire-0-manager, have a 108-byte limit.
-          export PIPEWIRE_RUNTIME_DIR="$RUNNER_TEMP"
+          # PipeWire and the GNOME accessibility bridge require short Unix socket paths.
+          export XDG_RUNTIME_DIR="$RUNNER_TEMP" PIPEWIRE_RUNTIME_DIR="$RUNNER_TEMP"
+          chmod 700 "$XDG_RUNTIME_DIR"
           dbus-update-activation-environment XDG_RUNTIME_DIR PIPEWIRE_RUNTIME_DIR \
             WAYLAND_DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE GTK_A11Y
 
@@ -269,9 +269,9 @@ jobs:
           wireplumber &
           processes+=("$!")
           gnome-shell --wayland --headless --virtual-monitor=1280x800 \
-            --wayland-display="$WAYLAND_DISPLAY" >"$XDG_RUNTIME_DIR/_shell.log" 2>&1 &
+            --wayland-display="$WAYLAND_DISPLAY" >"$work/_shell.log" 2>&1 &
           processes+=("$!")
-          trap 'kill "${processes[@]}" 2>/dev/null || true; wait || true; cat "$XDG_RUNTIME_DIR/_shell.log"' EXIT
+          trap 'kill "${processes[@]}" 2>/dev/null || true; wait || true; cat "$work/_shell.log"' EXIT
 
           for attempt in {1..60}; do
             kill -0 "${processes[2]}"
@@ -282,7 +282,7 @@ jobs:
           done
           test -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY"
           test -S "$PIPEWIRE_RUNTIME_DIR/pipewire-0"
-          DISPLAY="$(sed -nE 's/.*Using public X11 display (:[0-9]+),.*/\1/p' "$XDG_RUNTIME_DIR/_shell.log" | tail -n1)"
+          DISPLAY="$(sed -nE 's/.*Using public X11 display (:[0-9]+),.*/\1/p' "$work/_shell.log" | tail -n1)"
           test -n "$DISPLAY"
           shopt -s nullglob
           cookies=("$XDG_RUNTIME_DIR"/.mutter-Xwaylandauth.*)
