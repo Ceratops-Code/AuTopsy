@@ -111,7 +111,7 @@ jobs:
     name: Windows x64 installer (unsigned)
     if: (github.event_name == 'workflow_dispatch' && inputs.build_installer) || (github.event_name == 'pull_request' && github.base_ref == 'main')
     needs: validate-repository
-    # The installer pins the Visual Studio 2022 CMake generator.
+    # Install the pinned C++ toolchain on the current Windows runner.
     runs-on: windows-2025
     timeout-minutes: 360
     steps:
@@ -121,10 +121,26 @@ jobs:
           fetch-depth: 2
       - name: Set up uv
         uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+      - name: Install Visual Studio 2022 C++ build tools
+        id: vs2022
+        shell: pwsh
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $path = & $vswhere -latest -products '*' -version '[17.0,18.0)' `
+            -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (-not $path) {
+            choco install visualstudio2022-workload-vctools --yes --no-progress
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            $path = & $vswhere -latest -products '*' -version '[17.0,18.0)' `
+              -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          }
+          if (-not $path) { throw "Visual Studio 2022 C++ build tools are unavailable." }
+          "path=$path" >> $env:GITHUB_OUTPUT
       - name: Prepare Windows C++ tools
         uses: TheMrMilchmann/setup-msvc-dev@b01428496a7be6ea8716337c299ffccc9fadc0c8 # v4.1.1
         with:
           arch: x64
+          vs-path: ${{ steps.vs2022.outputs.path }}
       - name: Start Windows audio services
         shell: pwsh
         run: |
