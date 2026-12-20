@@ -1,0 +1,133 @@
+# Temporary diagnostic workflow. The installer is from the prior passing build.
+name: Diagnose Ubuntu media
+
+on:
+  push:
+    branches: [codex/december-dependency-updates]
+    paths: ['.github/workflows/diagnose-ubuntu.yml', 'scripts/piped-work/**', 'src/**']
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  diagnose-vfr:
+    name: Diagnose variable-frame-rate export (${{ matrix.attempt }})
+    strategy:
+      fail-fast: false
+      matrix:
+        attempt: [1, 2]
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up uv
+        uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+      - name: Download the tested Ubuntu installer
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: AuTopsy-Ubuntu-26.04-amd64
+          path: ${{ runner.temp }}
+          github-token: ${{ github.token }}
+          run-id: 50602954691
+      - name: Prepare the installed app
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y xvfb xauth gdb
+          sudo apt-get install -y "$RUNNER_TEMP"/autopsy-editor_*_amd64.deb
+          uv sync --project scripts --locked
+      - name: Reproduce the export hang and capture a stalled application stack
+        shell: bash
+        run: |
+          set -euo pipefail
+          (sleep 100
+           mapfile -t pids < <(pgrep -x autopsy-editor || true)
+           if (( ${#pids[@]} == 1 )); then
+             echo 'Native stacks after 100 seconds'
+             timeout 30 sudo gdb --batch -ex 'set pagination off' \
+               -ex 'thread apply all bt 16' -p "${pids[0]}" || true
+           fi) &
+          watchdog=$!
+          trap 'kill "$watchdog" 2>/dev/null || true; wait "$watchdog" || true' EXIT
+          xvfb-run -a -s "-screen 0 1280x800x24" uv run --project scripts --locked python \
+            scripts/piped-work/test_fork_features.py --case video-vfr-export \
+            --executable /usr/bin/autopsy-editor --work-root "$RUNNER_TEMP/_fork-tests" \
+            --ffmpeg /usr/lib/autopsy-editor/ffmpeg --ffprobe /usr/lib/autopsy-editor/ffprobe
+
+  test-ubuntu-wayland:
+    name: Diagnose Wayland screen recording
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Set up uv
+        uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+      - name: Download the tested Ubuntu installer
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: AuTopsy-Ubuntu-26.04-amd64
+          path: ${{ runner.temp }}
+          github-token: ${{ github.token }}
+          run-id: 50602954691
+      - name: Prepare the isolated Ubuntu desktop
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y gnome-shell xwayland dbus-x11 x11-utils \
+            xdg-desktop-portal-gnome pipewire wireplumber python3-pyatspi libatk-adaptor libgail-common
+          sudo apt-get install -y "$RUNNER_TEMP"/autopsy-editor_*_amd64.deb
+          uv sync --project scripts --locked
+      - name: Exercise the GNOME screen picker and Stop and Add
+        shell: bash
+        run: |
+          dbus-run-session -- bash -euo pipefail <<'DESKTOP'
+          export XDG_SESSION_TYPE=wayland XDG_CURRENT_DESKTOP=GNOME LANG=C.UTF-8
+          export WAYLAND_DISPLAY=autopsy-test GTK_A11Y=atspi LIBGL_ALWAYS_SOFTWARE=1
+          work="$(dirname "$GITHUB_WORKSPACE")/tmp/$(basename "$GITHUB_WORKSPACE")/primary/_installer-build/ubuntu-installer/_fork-tests"
+          install -d -m 700 "$work"
+          # PipeWire and the GNOME accessibility bridge require short Unix socket paths.
+          export XDG_RUNTIME_DIR="$RUNNER_TEMP" PIPEWIRE_RUNTIME_DIR="$RUNNER_TEMP"
+          chmod 700 "$XDG_RUNTIME_DIR"
+          dbus-update-activation-environment XDG_RUNTIME_DIR PIPEWIRE_RUNTIME_DIR \
+            WAYLAND_DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE GTK_A11Y
+
+          pipewire &
+          processes=("$!")
+          wireplumber &
+          processes+=("$!")
+          gnome-shell --wayland --headless --virtual-monitor=1280x800 \
+            --wayland-display="$WAYLAND_DISPLAY" >"$work/_shell.log" 2>&1 &
+          processes+=("$!")
+          trap 'kill "${processes[@]}" 2>/dev/null || true; wait || true; cat "$work/_shell.log"' EXIT
+
+          for attempt in {1..60}; do
+            kill -0 "${processes[2]}"
+            if [[ -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" && -S "$PIPEWIRE_RUNTIME_DIR/pipewire-0" ]]; then
+              break
+            fi
+            sleep 1
+          done
+          test -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY"
+          test -S "$PIPEWIRE_RUNTIME_DIR/pipewire-0"
+          DISPLAY="$(sed -nE 's/.*Using public X11 display (:[0-9]+),.*/\1/p' "$work/_shell.log" | tail -n1)"
+          test -n "$DISPLAY"
+          shopt -s nullglob
+          cookies=("$XDG_RUNTIME_DIR"/.mutter-Xwaylandauth.*)
+          test "${#cookies[@]}" -eq 1
+          export DISPLAY XAUTHORITY="${cookies[0]}"
+          timeout 20 xdpyinfo >/dev/null
+          dbus-update-activation-environment DISPLAY XAUTHORITY
+          timeout 30 gdbus wait --session org.gnome.Mutter.ScreenCast
+          /usr/libexec/xdg-desktop-portal-gnome &
+          processes+=("$!")
+          /usr/libexec/xdg-desktop-portal &
+          processes+=("$!")
+          timeout 30 gdbus wait --session org.freedesktop.portal.Desktop
+          export GTK_MODULES=gail:atk-bridge
+          uv run --project scripts --locked python scripts/piped-work/test_fork_features.py \
+            --case video-recording --executable /usr/bin/autopsy-editor --work-root "$work" \
+            --ffmpeg /usr/lib/autopsy-editor/ffmpeg --ffprobe /usr/lib/autopsy-editor/ffprobe
+          DESKTOP
