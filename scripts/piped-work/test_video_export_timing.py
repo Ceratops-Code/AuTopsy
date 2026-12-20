@@ -51,7 +51,7 @@ def cue_starts(active, rate):
 
 def read_export_cues(path, ffmpeg, ffprobe):
     """Inspect decoded pixels/samples as well as container duration and geometry."""
-    data = json.loads(run_process([ffprobe, "-v", "error", "-show_streams", "-of", "json", str(path)]))
+    data = json.loads(run_process([ffprobe, "-v", "error", "-show_streams", "-of", "json", str(path)], timeout=30))
     video = next(stream for stream in data["streams"] if stream["codec_type"] == "video")
     assert (video["width"], video["height"]) == (160, 80), video
     numerator, denominator = map(int, video["avg_frame_rate"].split("/"))
