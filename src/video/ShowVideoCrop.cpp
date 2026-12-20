@@ -3,6 +3,7 @@
 #include "RenderVideoComposition.h"
 #include "PrepareGeneratedVideo.h"
 #include "PrepareVideoEffects.h"
+#include "Internat.h"
 #include <wx/button.h>
 #include <wx/dcbuffer.h>
 #include <wx/dialog.h>

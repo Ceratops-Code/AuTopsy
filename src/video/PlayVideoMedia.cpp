@@ -13,7 +13,13 @@
 #include <mpv/render.h>
 #include <wx/dcclient.h>
 #include <wx/image.h>
+#include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <exception>
 #include <memory>
+#include <mutex>
+#include <thread>
 #include <vector>
 #endif
 #include <cmath>
@@ -142,8 +148,75 @@ class VideoMediaPlayer::Impl final {
       mRender{ nullptr, nullptr };
    wxWindow *mSurface{};
    wxBitmap mPicture;
-   std::vector<unsigned char> mPixels;
-   bool mFramePending{};
+   std::mutex mFrameMutex;
+   int mRenderWidth{1}, mRenderHeight{1};
+   // A source or size change invalidates any frame rendering in flight.
+   uint64_t mRenderGeneration{};
+   std::vector<unsigned char> mRenderedPixels;
+   std::exception_ptr mRenderError;
+   std::atomic<bool> mStopRender{false};
+   std::thread mRenderThread;
+
+   void RenderLinuxVideoFrames()
+   {
+      // libmpv's control calls can wait for its renderer. Never hold the
+      // frame mutex while calling libmpv, or wait on the GUI to render.
+      std::optional<uint64_t> renderedGeneration;
+      std::vector<unsigned char> pixels, rgb;
+      try {
+         while (!mStopRender) {
+            int dimensions[2];
+            uint64_t generation;
+            {
+               std::lock_guard lock{mFrameMutex};
+               dimensions[0] = mRenderWidth;
+               dimensions[1] = mRenderHeight;
+               generation = mRenderGeneration;
+            }
+            const bool updated = mApi.updateRender(mRender.get()) & MPV_RENDER_UPDATE_FRAME;
+            if (updated || renderedGeneration != generation) {
+               constexpr size_t Alignment = 64;
+               const auto width = size_t(dimensions[0]), height = size_t(dimensions[1]);
+               size_t stride = (width * 4 + Alignment - 1) & ~(Alignment - 1);
+               const size_t bytes = stride * height;
+               pixels.resize(bytes + Alignment - 1);
+               size_t available = pixels.size();
+               void *aligned = pixels.data();
+               if (!std::align(Alignment, bytes, aligned, available))
+                  throw std::runtime_error("Cannot align the preview frame.");
+               char format[]{"rgb0"};
+               int waitForDisplayTime{};
+               mpv_render_param output[]{
+                  {MPV_RENDER_PARAM_SW_SIZE, dimensions}, {MPV_RENDER_PARAM_SW_FORMAT, format},
+                  {MPV_RENDER_PARAM_SW_STRIDE, &stride}, {MPV_RENDER_PARAM_SW_POINTER, aligned},
+                  {MPV_RENDER_PARAM_BLOCK_FOR_TARGET_TIME, &waitForDisplayTime},
+                  {MPV_RENDER_PARAM_INVALID, nullptr}
+               };
+               if (mApi.render(mRender.get(), output) >= 0) {
+                  rgb.resize(width * height * 3);
+                  auto *destination = rgb.data();
+                  for (size_t row = 0; row < height; ++row) {
+                     const auto *source = static_cast<const unsigned char *>(aligned) + row * stride;
+                     for (size_t column = 0; column < width; ++column, source += 4) {
+                        *destination++ = source[0];
+                        *destination++ = source[1];
+                        *destination++ = source[2];
+                     }
+                  }
+                  renderedGeneration = generation;
+                  std::lock_guard lock{mFrameMutex};
+                  if (mRenderGeneration == generation)
+                     mRenderedPixels.swap(rgb);
+               }
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds{10});
+         }
+      }
+      catch (...) {
+         std::lock_guard lock{mFrameMutex};
+         mRenderError = std::current_exception();
+      }
+   }
 
    void PaintLinuxVideoFrame(wxPaintEvent &)
    {
@@ -152,38 +225,22 @@ class VideoMediaPlayer::Impl final {
       dc.Clear();
       const auto size = mSurface->GetClientSize();
       if (!mLoaded || size.x <= 0 || size.y <= 0) return;
-      if (mFramePending || !mPicture.IsOk() || mPicture.GetSize() != size) {
-         constexpr size_t Alignment = 64;
-         size_t stride = (size_t(size.x) * 4 + Alignment - 1) & ~(Alignment - 1);
-         const size_t bytes = stride * size_t(size.y);
-         mPixels.resize(bytes + Alignment - 1);
-         size_t available = mPixels.size();
-         void *pixels = mPixels.data();
-         if (!std::align(Alignment, bytes, pixels, available)) return;
-         int dimensions[]{size.x, size.y};
-         char format[]{"rgb0"};
-         int waitForDisplayTime{};
-         mpv_render_param output[]{
-            {MPV_RENDER_PARAM_SW_SIZE, dimensions}, {MPV_RENDER_PARAM_SW_FORMAT, format},
-            {MPV_RENDER_PARAM_SW_STRIDE, &stride}, {MPV_RENDER_PARAM_SW_POINTER, pixels},
-            {MPV_RENDER_PARAM_BLOCK_FOR_TARGET_TIME, &waitForDisplayTime}, {MPV_RENDER_PARAM_INVALID, nullptr}
-         };
-         if (mApi.render(mRender.get(), output) < 0) return;
-         wxImage frame{size.x, size.y, false};
-         if (!frame.IsOk()) return;
-         auto *destination = frame.GetData();
-         for (int row = 0; row < size.y; ++row) {
-            const auto *source = static_cast<const unsigned char *>(pixels) + size_t(row) * stride;
-            for (int column = 0; column < size.x; ++column, source += 4) {
-               *destination++ = source[0];
-               *destination++ = source[1];
-               *destination++ = source[2];
-            }
-         }
-         mPicture = wxBitmap{frame};
-         mFramePending = false;
+
+      std::vector<unsigned char> rgb;
+      {
+         std::lock_guard lock{mFrameMutex};
+         if (mRenderWidth == size.x && mRenderHeight == size.y)
+            rgb.swap(mRenderedPixels);
       }
-      if (mPicture.IsOk()) dc.DrawBitmap(mPicture, 0, 0);
+      if (!rgb.empty()) {
+         wxImage frame{size.x, size.y, false};
+         if (frame.IsOk()) {
+            std::copy(rgb.begin(), rgb.end(), frame.GetData());
+            mPicture = wxBitmap{frame};
+         }
+      }
+      if (mPicture.IsOk() && mPicture.GetSize() == size)
+         dc.DrawBitmap(mPicture, 0, 0);
    }
 #endif
    bool mLoaded{};
@@ -254,6 +311,13 @@ class VideoMediaPlayer::Impl final {
             if (result < 0 || videoId <= 0)
                throw std::runtime_error{ "The selected file has no playable video stream." };
             mLoaded = true;
+#ifndef _WIN32
+            {
+               std::lock_guard lock{mFrameMutex};
+               ++mRenderGeneration;
+               mRenderedPixels.clear();
+            }
+#endif
          }
          else if (event->event_id == MPV_EVENT_END_FILE) {
             const auto *end = static_cast<const mpv_event_end_file *>(event->data);
@@ -311,12 +375,33 @@ public:
       mApi.Check(mApi.createRender(&context, mHandle.get(), renderOptions), "Initializing the preview renderer");
       mRender.reset(context);
       mSurface = &surface;
-#endif
+      const auto initialSize = surface.GetClientSize();
+      mRenderWidth = std::max(1, initialSize.x);
+      mRenderHeight = std::max(1, initialSize.y);
+      mRenderThread = std::thread(&Impl::RenderLinuxVideoFrames, this);
+      try {
+         OpenFile(path);
+         mSurface->Bind(wxEVT_PAINT, &Impl::PaintLinuxVideoFrame, this);
+      }
+      catch (...) {
+         mStopRender = true;
+         mRenderThread.join();
+         throw;
+      }
+#else
       OpenFile(path);
-#ifndef _WIN32
-      mSurface->Bind(wxEVT_PAINT, &Impl::PaintLinuxVideoFrame, this);
 #endif
    }
+
+#ifndef _WIN32
+   ~Impl()
+   {
+      // Join before either the render context or player handle is destroyed.
+      mStopRender = true;
+      if (mRenderThread.joinable())
+         mRenderThread.join();
+   }
+#endif
 
    void OpenFile(const wxString &path)
    {
@@ -330,6 +415,11 @@ public:
       mLoaded = false; mRequestedPath = path;
 #ifndef _WIN32
       mPicture = wxNullBitmap;
+      {
+         std::lock_guard lock{mFrameMutex};
+         ++mRenderGeneration;
+         mRenderedPixels.clear();
+      }
       mSurface->Refresh(false);
 #endif
       const auto filename = Utf8(path);
@@ -341,10 +431,23 @@ public:
    {
       ReadEvents();
 #ifndef _WIN32
-      if (mApi.updateRender(mRender.get()) & MPV_RENDER_UPDATE_FRAME) {
-         mFramePending = true;
-         mSurface->Refresh(false);
+      const auto size = mSurface->GetClientSize();
+      const int width = std::max(1, size.x), height = std::max(1, size.y);
+      bool framePending;
+      {
+         std::lock_guard lock{mFrameMutex};
+         if (mRenderError)
+            std::rethrow_exception(mRenderError);
+         if (width != mRenderWidth || height != mRenderHeight) {
+            mRenderWidth = width;
+            mRenderHeight = height;
+            ++mRenderGeneration;
+            mRenderedPixels.clear();
+         }
+         framePending = !mRenderedPixels.empty();
       }
+      if (framePending)
+         mSurface->Refresh(false);
 #endif
       VideoPreview::PlayerSnapshot result;
       if (!mLoaded)

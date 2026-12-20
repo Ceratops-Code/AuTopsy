@@ -14,6 +14,7 @@ Paul Licameli split from GUIPrefs.cpp
 #include "Languages.h"
 #include "AudacityMessageBox.h"
 
+#include <clocale>
 #include <wx/app.h>
 
 wxString GUISettings::SetLang( const wxString & lang )

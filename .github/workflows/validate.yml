@@ -111,8 +111,8 @@ jobs:
     name: Windows x64 installer (unsigned)
     if: (github.event_name == 'workflow_dispatch' && inputs.build_installer) || (github.event_name == 'pull_request' && github.base_ref == 'main')
     needs: validate-repository
-    # The installer pins the Visual Studio 2022 CMake generator.
-    runs-on: windows-2022
+    # Install the pinned C++ toolchain on the current Windows runner.
+    runs-on: windows-2025
     timeout-minutes: 360
     steps:
       - name: Check out repository
@@ -121,10 +121,26 @@ jobs:
           fetch-depth: 2
       - name: Set up uv
         uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+      - name: Install Visual Studio 2022 C++ build tools
+        id: vs2022
+        shell: pwsh
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $path = & $vswhere -latest -products '*' -version '[17.0,18.0)' `
+            -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (-not $path) {
+            choco install visualstudio2022-workload-vctools --yes --no-progress
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            $path = & $vswhere -latest -products '*' -version '[17.0,18.0)' `
+              -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          }
+          if (-not $path) { throw "Visual Studio 2022 C++ build tools are unavailable." }
+          "path=$path" >> $env:GITHUB_OUTPUT
       - name: Prepare Windows C++ tools
         uses: TheMrMilchmann/setup-msvc-dev@b01428496a7be6ea8716337c299ffccc9fadc0c8 # v4.1.1
         with:
           arch: x64
+          vs-path: ${{ steps.vs2022.outputs.path }}
       - name: Start Windows audio services
         shell: pwsh
         run: |
@@ -169,9 +185,9 @@ jobs:
             ${{ steps.installer.outputs.manifest }}
 
   build-ubuntu-installer:
-    name: Ubuntu 24.04 x64 installer and media checks
+    name: Ubuntu 26.04 x64 installer and media checks
     if: (github.event_name == 'workflow_dispatch' && inputs.build_ubuntu_installer) || (github.event_name == 'pull_request' && github.base_ref == 'main')
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 120
     outputs:
       sha256: ${{ steps.installer.outputs.sha256 }}
@@ -183,13 +199,16 @@ jobs:
       - name: Install Ubuntu build and display tools
         run: |
           sudo apt-get update
-          sudo apt-get install --no-install-recommends -y build-essential ninja-build nasm yasm pkg-config \
-            gettext dpkg-dev xauth xvfb libasound2-dev libjack-jackd2-dev libgtk2.0-dev libmpv-dev \
+          sudo apt-get install --no-install-recommends -y build-essential gcc-14 g++-14 ninja-build nasm yasm pkg-config \
+            gettext dpkg-dev xauth xvfb libasound2-dev libjack-jackd2-dev libgtk2.0-dev libmpv-dev libmpg123-dev \
             libcurl4-openssl-dev libpulse-dev libudev-dev libdbus-1-dev libgl1-mesa-dev \
             libva-dev libvdpau-dev libxrandr-dev libportal-dev
       - name: Build, install, and exercise the Ubuntu package
         id: installer
         env:
+          # GCC 14 supplies JACK's C++ ABI and retains the C17 default needed by m4.
+          CC: gcc-14
+          CXX: g++-14
           AUTOPSY_CONAN_INSTALL_SYSTEM_PACKAGES: "1"
         shell: bash
         run: |
@@ -203,16 +222,16 @@ jobs:
       - name: Upload the tested Ubuntu installer
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: AuTopsy-Ubuntu-24.04-amd64
+          name: AuTopsy-Ubuntu-26.04-amd64
           if-no-files-found: error
           include-hidden-files: true
           retention-days: 14
           path: ${{ steps.installer.outputs.installer }}
 
   test-ubuntu-wayland:
-    name: Ubuntu 24.04 Wayland screen recording
+    name: Ubuntu 26.04 Wayland screen recording
     needs: build-ubuntu-installer
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 20
     steps:
       - name: Check out repository
@@ -222,7 +241,7 @@ jobs:
       - name: Download this run's Ubuntu installer
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: AuTopsy-Ubuntu-24.04-amd64
+          name: AuTopsy-Ubuntu-26.04-amd64
           path: ${{ runner.temp }}
       - name: Prepare the isolated Ubuntu desktop
         run: |
@@ -239,9 +258,9 @@ jobs:
           export WAYLAND_DISPLAY=autopsy-test GTK_A11Y=atspi LIBGL_ALWAYS_SOFTWARE=1
           work="$(dirname "$GITHUB_WORKSPACE")/tmp/$(basename "$GITHUB_WORKSPACE")/primary/_installer-build/ubuntu-installer/_fork-tests"
           install -d -m 700 "$work"
-          export XDG_RUNTIME_DIR="$work"
-          # Unix sockets, including pipewire-0-manager, have a 108-byte limit.
-          export PIPEWIRE_RUNTIME_DIR="$RUNNER_TEMP"
+          # PipeWire and the GNOME accessibility bridge require short Unix socket paths.
+          export XDG_RUNTIME_DIR="$RUNNER_TEMP" PIPEWIRE_RUNTIME_DIR="$RUNNER_TEMP"
+          chmod 700 "$XDG_RUNTIME_DIR"
           dbus-update-activation-environment XDG_RUNTIME_DIR PIPEWIRE_RUNTIME_DIR \
             WAYLAND_DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE GTK_A11Y
 
@@ -249,12 +268,13 @@ jobs:
           processes=("$!")
           wireplumber &
           processes+=("$!")
-          gnome-shell --wayland --headless --virtual-monitor=1280x800 --sm-disable \
-            --wayland-display="$WAYLAND_DISPLAY" >"$XDG_RUNTIME_DIR/_shell.log" 2>&1 &
+          gnome-shell --wayland --headless --virtual-monitor=1280x800 \
+            --wayland-display="$WAYLAND_DISPLAY" >"$work/_shell.log" 2>&1 &
           processes+=("$!")
-          trap 'kill "${processes[@]}" 2>/dev/null || true; wait || true; cat "$XDG_RUNTIME_DIR/_shell.log"' EXIT
+          trap 'kill "${processes[@]}" 2>/dev/null || true; wait || true; cat "$work/_shell.log"' EXIT
 
           for attempt in {1..60}; do
+            kill -0 "${processes[2]}"
             if [[ -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" && -S "$PIPEWIRE_RUNTIME_DIR/pipewire-0" ]]; then
               break
             fi
@@ -262,7 +282,7 @@ jobs:
           done
           test -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY"
           test -S "$PIPEWIRE_RUNTIME_DIR/pipewire-0"
-          DISPLAY="$(sed -nE 's/.*Using public X11 display (:[0-9]+),.*/\1/p' "$XDG_RUNTIME_DIR/_shell.log" | tail -n1)"
+          DISPLAY="$(sed -nE 's/.*Using public X11 display (:[0-9]+),.*/\1/p' "$work/_shell.log" | tail -n1)"
           test -n "$DISPLAY"
           shopt -s nullglob
           cookies=("$XDG_RUNTIME_DIR"/.mutter-Xwaylandauth.*)

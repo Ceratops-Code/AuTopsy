@@ -213,11 +213,11 @@ to configure AuTopsy.
    $ sudo make install
    ```
 
-### Ubuntu 24.04 installer
+### Ubuntu 26.04 installer
 
 Download the `.deb` from the **Assets** section of
 [AuTopsy Releases](https://github.com/Ceratops-Code/AuTopsy/releases).
-For development builds, extract it from the `AuTopsy-Ubuntu-24.04-amd64`
+For development builds, extract it from the `AuTopsy-Ubuntu-26.04-amd64`
 artifact of a completed GitHub Actions run. From the package directory,
 install it and launch the editor.
 
@@ -226,11 +226,11 @@ sudo apt install ./autopsy-editor_*_amd64.deb
 autopsy-editor
 ```
 
-The application appears as AuTopsy in the desktop menu. The `autopsy-editor` package and command let it coexist with Ubuntu's `autopsy` forensic tool and with Audacity. The package uses Ubuntu's libmpv and PulseAudio client libraries. The editor opens in Xorg and Wayland sessions. For Wayland screen or window recording, choose **Screen or window**, choose a new recording filename, then select what to share in Ubuntu's picker. In an Xorg session, choose a display in AuTopsy's recording dialog. Choosing **AuTopsy window** records the editor's own window in either session. The Wayland screen-sharing bridge uses Ubuntu's libportal, PipeWire and GStreamer packages.
+The application appears as AuTopsy in the desktop menu. The `autopsy-editor` package and command let it coexist with Ubuntu's `autopsy` forensic tool and with Audacity. The package uses Ubuntu's libmpv, MP3 decoder (mpg123), and PulseAudio client libraries. The editor opens in Xorg and Wayland sessions. For Wayland screen or window recording, choose **Screen or window**, choose a new recording filename, then select what to share in Ubuntu's picker. In an Xorg session, choose a display in AuTopsy's recording dialog. Choosing **AuTopsy window** records the editor's own window in either session. The Wayland screen-sharing bridge uses Ubuntu's libportal, PipeWire and GStreamer packages.
 
 Local Ceratops promotion handles the Windows installer. The GitHub Actions workflow `validate.yml` owns the Ubuntu installer and its qualification. Both platforms use `scripts/build/build_video_installer.py` and a disposable `_installer-build` directory. The hosted Ubuntu builder writes the `.deb` into the `ubuntu-installer` package slot in the runner checkout's shared Git directory. GitHub makes the tested package available for 14 days.
 
-Before merging a release PR from `integ` to `main`, require both Ubuntu jobs on the current PR revision to pass: **Ubuntu 24.04 x64 installer and media checks** and **Ubuntu 24.04 Wayland screen recording**. Use the artifact from that PR run.
+Before merging a release PR from `integ` to `main`, require both Ubuntu jobs on the current PR revision to pass: **Ubuntu 26.04 x64 installer and media checks** and **Ubuntu 26.04 Wayland screen recording**. Use the artifact from that PR run.
 
 The Ubuntu installer job installs the `.deb` and opens the editor on a private Xorg display. A second job, `test-ubuntu-wayland`, installs the same uploaded package in a private GNOME Wayland desktop. It checks that dismissing the picker leaves no file and that **Stop and Add** inserts a playable recording at the edit cursor. The installer job imports real media files and checks exported MP4 and MKV streams, audio and picture timing, variable frame rates, and the supported encoder presets. The hosted Windows installer job also installs its candidate and runs the same audio-import and video-export timing check before uploading the installer. On both platforms video export calls Conan's FFmpeg libraries directly. The installers also include the FFmpeg and FFprobe commands used for media preparation, relinking, recording, and the test fixtures.
 
@@ -400,7 +400,7 @@ Pass `-Daudacity_use_vst3sdk=system` to CMake. CMake will build the SDK during t
 
 The video module is opt-in, so the base build does not require video SDKs.
 The configuration below enables the AuTopsy video features explicitly. The
-[Ubuntu package](#ubuntu-2404-installer) enables the same feature at build time.
+[Ubuntu package](#ubuntu-2604-installer) enables the same feature at build time.
 
 Use the C++ workload and Windows SDK from Visual Studio 2022, and an extracted
 64-bit libmpv development package matching the build architecture. The package
@@ -666,7 +666,7 @@ retention when it runs. The builder returns the artifact directory, filename,
 SHA-256 and build details as one JSON document on stdout. Failures report
 child command details on stderr before scratch is removed.
 
-GitHub's `Validate` workflow builds the Windows installer on `windows-2022`
+GitHub's `Validate` workflow builds the Windows installer on `windows-2025`
 for pull requests targeting `main`. Development pushes to `codex/**` run
 the repository checks. Manual runs also build the Windows installer by default.
 Disable **Build the unsigned Windows installer after the checks** to omit that

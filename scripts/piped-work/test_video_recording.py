@@ -134,8 +134,8 @@ def check_video_recording(client, root, ffmpeg, ffprobe):
             import pyatspi
 
             output = Path(sys.argv[2])
-            # GNOME selects the sole virtual monitor when the screen tab opens.
-            steps = ["Cancel"] if sys.argv[1] == "cancel" else ["Entire Screen", "Share", "Stop and Add"]
+            # GNOME 50 selects the sole virtual monitor on the Display tab.
+            steps = ["Cancel"] if sys.argv[1] == "cancel" else ["Display", "Share", "Stop and Add"]
             for title in steps:
                 deadline = time.monotonic() + 25
                 observed = []
@@ -182,20 +182,21 @@ def check_video_recording(client, root, ffmpeg, ffprobe):
             for choice in ("cancel", "share"):
                 with subprocess.Popen(
                     ["/usr/bin/python3", "-c", driver, choice, str(path)],
-                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                    # Inherit the worker streams so picker errors remain visible
+                    # even while a recording command is waiting for the dialog.
                 ) as portal:
                     try:
                         record(client, path, duration=0, audio=False, source="Screen", success=choice == "share")
                     finally:
                         # The native worker also bounds a stuck script-pipe dialog.
                         try:
-                            output, _ = portal.communicate(timeout=15)
+                            portal.wait(timeout=15)
                         except subprocess.TimeoutExpired:
                             portal.kill()
-                            output, _ = portal.communicate()
-                            raise RuntimeError(f"Wayland {choice} picker did not finish: {output}") from None
+                            portal.wait()
+                            raise RuntimeError(f"Wayland {choice} picker did not finish.") from None
                         if portal.returncode:
-                            raise RuntimeError(f"Wayland {choice} picker exited {portal.returncode}: {output}")
+                            raise RuntimeError(f"Wayland {choice} picker exited {portal.returncode}.")
                 if choice == "cancel":
                     assert not path.exists() and model(client) == before
             probe_recording(ffprobe, path, audio=False, minimum=8)

@@ -352,6 +352,16 @@ class SelectionTests(unittest.TestCase):
         first = self.published_release("v3.7.10-autopsy.10")
         with self.assertRaisesRegex(RuntimeError, "ambiguous"):
             runner.select_qualification_baseline([first, {**first, "id": "another-release"}], "beta")
+        stable = self.published_release("v1.0.0", preview=False)
+        stable["assets"] = [
+            {"name": "autopsy-win-1.0.0-x64.exe"},
+            {"name": "autopsy-editor_1.0.0_amd64.deb"},
+        ]
+        selected = runner.select_qualification_baseline([stable], "beta")
+        assert selected is not None
+        self.assertEqual(selected["tag"], "v1.0.0")
+        self.assertIsNone(runner.select_qualification_baseline(
+            [{**stable, "assets": stable["assets"][:1]}], "beta"))
 
     def test_baseline_rejects_missing_source_and_disagreeing_tag_before_tests(self) -> None:
         release = self.published_release("v3.7.10-autopsy.10")
@@ -627,6 +637,8 @@ class SelectionTests(unittest.TestCase):
                              ("src/video/ChooseVideoExport.cpp", "video-range-export")):
             self.assertIn("fork-" + case, runner.select_installer_tests([source], catalogue))
         self.assertEqual(set(runner.select_installer_tests(["scripts/build/build_video_installer.py"], catalogue)), baseline)
+        self.assertEqual(set(runner.select_installer_tests(["conan/conanfile.py"], catalogue)),
+                         {test["name"] for test in catalogue} - {"fork-display-rejection"})
         for paths, extra, unknown in ((["src/video/NewOperation.cpp"], None, False),
                                       ([], "does-not-exist", False), ([], None, True)):
             with self.subTest(paths=paths, extra=extra, unknown=unknown), self.assertRaises(RuntimeError):
@@ -712,6 +724,16 @@ class SelectionTests(unittest.TestCase):
             children["application"]["original_run"] = "f" * 32
             with self.assertRaisesRegex(RuntimeError, "disagree"):
                 runner.read_native_acceptance("1: " + json.dumps(value), test, build)
+            rejection: dict[str, Any] = {"name": "fork-display-rejection",
+                         "command": ["python", "test_fork_features.py", "--case", "branding", "--reject-display"]}
+            with patch.object(runner, "run_command", return_value="display-rejection: PASS\n") as command:
+                for _ in range(2):
+                    self.assertEqual(runner.run_native_catalogue(build, build, [rejection], [rejection["name"]]),
+                                     [{"name": rejection["name"], "result": "passed"}])
+                self.assertEqual(command.call_count, 2)
+            with patch.object(runner, "run_command", side_effect=RuntimeError("rejection failed")):
+                with self.assertRaisesRegex(RuntimeError, "rejection failed"):
+                    runner.run_native_catalogue(build, build, [rejection], [rejection["name"]])
 
     def test_unpainted_track_keeps_original_state_when_optional_capture_fails(self) -> None:
         self.addCleanup(self.assertEqual, os.environ, dict(os.environ))

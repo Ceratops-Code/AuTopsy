@@ -18,7 +18,7 @@ concurrency:
 jobs:
   prepare-release:
     name: Check release request
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     steps:
       - name: Check out the dispatched revision
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -57,7 +57,7 @@ jobs:
   publish:
     name: Publish Windows and Ubuntu installers
     needs: qualify-installers
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     permissions:
       contents: write
     steps:
@@ -69,7 +69,7 @@ jobs:
       - name: Download the qualified Ubuntu installer
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: AuTopsy-Ubuntu-24.04-amd64
+          name: AuTopsy-Ubuntu-26.04-amd64
           path: ${{ runner.temp }}/autopsy-release/ubuntu
       - name: Publish the exact tested installers
         shell: bash

@@ -86,6 +86,7 @@ std::vector<std::string> PrepareVideoRecordingArguments(const RecordingOptions &
    };
    bool audio = !o.audio.empty();
    int audioInput{};
+   // FFmpeg schedules input threads internally; thread_queue_size is output-only.
    switch (o.source) {
    case SourceKind::Webcam: {
       if (o.backend == CaptureBackend::Linux) {
@@ -94,25 +95,25 @@ std::vector<std::string> PrepareVideoRecordingArguments(const RecordingOptions &
          if (o.camera.rfind(prefix, 0) != 0 || o.camera.size() == prefix.size() ||
              o.camera.find_first_not_of("0123456789", prefix.size()) != std::string::npos)
             throw std::invalid_argument("Choose a Video4Linux camera device.");
-         add({"-thread_queue_size", "64", "-use_wallclock_as_timestamps", "1", "-f", "v4l2",
+         add({"-use_wallclock_as_timestamps", "1", "-f", "v4l2",
             "-framerate", Number(o.frameRate), "-i", o.camera});
          break;
       }
       // One DirectShow input shares its hardware clock with the microphone.
       auto input = "video=" + DeviceToken(o.camera);
       if (audio) input += ":audio=" + DeviceToken(o.audio);
-      add({"-thread_queue_size", "64", "-f", "dshow", "-rtbufsize", "128M", "-i", input});
+      add({"-f", "dshow", "-rtbufsize", "128M", "-i", input});
       break;
    }
    case SourceKind::Screen:
    case SourceKind::Window:
       if (o.backend == CaptureBackend::LinuxWayland) {
-         add({"-thread_queue_size", "64", "-use_wallclock_as_timestamps", "1",
+         add({"-use_wallclock_as_timestamps", "1",
             "-probesize", "32768", "-analyzeduration", "100000", "-f", "matroska", "-i", "pipe:0"});
          break;
       }
       if (o.backend == CaptureBackend::Linux) RequireText(o.x11Display, true);
-      add({"-thread_queue_size", "64", "-use_wallclock_as_timestamps", "1", "-f",
+      add({"-use_wallclock_as_timestamps", "1", "-f",
          o.backend == CaptureBackend::Linux ? "x11grab" : "gdigrab",
          "-framerate", Number(o.frameRate), "-draw_mouse", o.includePointer ? "1" : "0"});
       if (o.source == SourceKind::Screen) {
@@ -137,7 +138,7 @@ std::vector<std::string> PrepareVideoRecordingArguments(const RecordingOptions &
       }
       if (audio && o.backend == CaptureBackend::DirectShow) {
          audioInput = 1;
-         add({"-thread_queue_size", "64", "-use_wallclock_as_timestamps", "1", "-isync", "0",
+         add({"-use_wallclock_as_timestamps", "1", "-isync", "0",
             "-f", "dshow", "-i", "audio=" + DeviceToken(o.audio)});
       }
       break;
@@ -152,7 +153,7 @@ std::vector<std::string> PrepareVideoRecordingArguments(const RecordingOptions &
    }
    if (audio && o.backend != CaptureBackend::DirectShow && o.source != SourceKind::GeneratedTest) {
       audioInput = 1;
-      add({"-thread_queue_size", "64", "-use_wallclock_as_timestamps", "1", "-isync", "0",
+      add({"-use_wallclock_as_timestamps", "1", "-isync", "0",
          "-f", "pulse", "-i", o.audio});
    }
    add({"-map", "0:v:0", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "23",

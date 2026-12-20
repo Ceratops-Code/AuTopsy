@@ -239,6 +239,7 @@ INSTALLER_NATIVE_GROUPS = (
         "libraries/lib-project-history/*", "libraries/lib-viewport/*", "src/toolbars/ControlToolBar.*")),
 )
 INSTALLER_SHARED_INPUTS = (
+    "conan/conanfile.py",
     "src/recording/CreateCursorCapture.*",
     "src/commands/ScriptCommandRelay.cpp",
     "CMakeLists.txt", "CMakePresets.json", "src/video/CMakeLists.txt", "src/menus/*.cpp",
@@ -320,8 +321,9 @@ def select_qualification_baseline(releases: list[dict[str, Any]], level: str) ->
 
     Published AuTopsy preview releases are beta; explicitly named alpha previews
     remain alpha. Stable releases rank higher, but age alone never wins over a
-    newer eligible version. Drafts and releases without our installer/manifest
-    are not product acceptance. This selection does not grant any test pass.
+    newer eligible version. The current stable release includes both platform
+    installers; earlier releases included a Windows installer and manifest.
+    This selection supplies a comparison base and grants no individual test pass.
     """
     levels = {"alpha": 0, "beta": 1, "stable": 2}
     if level not in levels:
@@ -339,8 +341,13 @@ def select_qualification_baseline(releases: list[dict[str, Any]], level: str) ->
             raise RuntimeError(f"Published release {tag} has conflicting version/level metadata.")
         actual = (match[4] or "beta") if preview else "stable"
         assets = {item.get("name") for item in release.get("assets", [])}
-        if (levels[actual] < levels[level] or "_build-manifest.json" not in assets
-                or not any(isinstance(name, str) and re.fullmatch(r"autopsy-win-.+-x64\.exe", name) for name in assets)):
+        product_version = tag.removeprefix("v")
+        stable_installers = not preview and {
+            f"autopsy-win-{product_version}-x64.exe", f"autopsy-editor_{product_version}_amd64.deb"
+        }.issubset(assets)
+        windows_manifest = "_build-manifest.json" in assets and any(
+            isinstance(name, str) and re.fullmatch(r"autopsy-win-.+-x64\.exe", name) for name in assets)
+        if levels[actual] < levels[level] or not (stable_installers or windows_manifest):
             continue
         version = tuple(int(match[i]) for i in (1, 2, 3)) + (levels[actual], int(match[5] or 0))
         candidates.append((version, {"tag": tag, "level": actual, "release_id": release.get("id"),
@@ -827,8 +834,12 @@ def run_native_catalogue(root: Path, build: Path, catalogue: list[dict[str, Any]
     for test in separate:
         output = run_command(["ctest", "--test-dir", str(build), "-C", "Release", "--verbose",
                               "--no-tests=error", "-R", "^" + re.escape(test["name"]) + "$"], root)
-        results.append(read_native_acceptance(output, test, build) if collect_receipts else
-                       {"name": test["name"], "result": "passed"})
+        # The display-rejection journey deliberately uses two fresh app launches
+        # and reports their combined success through CTest, without reusable native receipts.
+        if collect_receipts and "--reject-display" not in test.get("command", []):
+            results.append(read_native_acceptance(output, test, build))
+        else:
+            results.append({"name": test["name"], "result": "passed"})
     return results
 
 

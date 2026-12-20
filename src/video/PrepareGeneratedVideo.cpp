@@ -3,6 +3,7 @@
 #include "PlanVideoTransitions.h"
 #include "PlanVideoExport.h"
 #include "ExportVideoMix.h"
+#include "Internat.h"
 #include <wx/dcmemory.h>
 #include <wx/image.h>
 #include <wx/font.h>

@@ -1,4 +1,5 @@
 #include "ChooseVideoExport.h"
+#include "Internat.h"
 #include <wx/choice.h>
 #include <wx/dialog.h>
 #include <wx/msgdlg.h>

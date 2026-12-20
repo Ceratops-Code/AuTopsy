@@ -21,8 +21,8 @@ function(autopsy_build_speech_engine)
    set(GGML_VULKAN OFF CACHE BOOL "" FORCE)
    set(GGML_METAL OFF CACHE BOOL "" FORCE)
    FetchContent_Declare(autopsy_whisper
-      URL https://codeload.github.com/ggml-org/whisper.cpp/tar.gz/d1be6fde11ac6e0407606b4e42fe72d34add8037
-      URL_HASH SHA256=645445da884df6dbd52b30f82d7be7c01d1767c938714e477e786b88d529e9f4
+      URL https://codeload.github.com/ggml-org/whisper.cpp/tar.gz/c331e9ca30b539cb5104150cabd654b6d6cd011c
+      URL_HASH SHA256=eb9477674d4688b6ceb2681730b1ebb7967c14330e951a8dd30a925feaa11643
       EXCLUDE_FROM_ALL)
    FetchContent_MakeAvailable(autopsy_whisper)
    foreach(library whisper ggml ggml-base ggml-cpu)

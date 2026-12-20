@@ -224,7 +224,7 @@ class AudacityConan(ConanFile):
 
     def requirements(self):
         if self.options.use_autopsy_ffmpeg:
-            self.requires("ffmpeg/9.0.2")
+            self.requires("ffmpeg/9.1")
             if self.settings.os == "Windows":
                 # The Windows libmpv build imports the Vulkan loader even
                 # when its preview runs through the software renderer.

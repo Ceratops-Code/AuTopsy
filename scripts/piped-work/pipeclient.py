@@ -188,7 +188,7 @@ class PipeClient():
 
         """
         self.timer = timer
-        print('Sending command:', command)
+        print('Sending command:', command, flush=True)
         # Check that read pipe is alive
         if PipeClient.reader_pipe_broken.is_set():
             sys.exit('PipeClient: Read-pipe error.')

@@ -1459,7 +1459,13 @@ def main():
     if args.reject_display:
         root = root.with_name(root.name + "_display_rejection")
     if args.worker:
-        worker(args, root)
+        import faulthandler
+        # Report a stalled worker's Python stack before its owner terminates it.
+        faulthandler.dump_traceback_later(210)
+        try:
+            worker(args, root)
+        finally:
+            faulthandler.cancel_dump_traceback_later()
         return
     return sessions.run_requested_cases(args, root, sys.modules[__name__])
 
