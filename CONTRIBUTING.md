@@ -8,7 +8,8 @@ AuTopsy is mostly coded in C++, with Python integration tests and CMake builds.
 To develop AuTopsy:
 
 * Follow [BUILDING.md](BUILDING.md), including the focused video and editing checks.
-* Open a pull request against `main` in `Ceratops-Code/AuTopsy`.
+* Propose changes for integration on `integ` in `Ceratops-Code/AuTopsy`. The
+  maintainer's pull request from `integ` to `main` runs the hosted checks.
 * Keep existing copyright and license notices. Contributions use the applicable
   licenses described in [LICENSE.txt](LICENSE.txt); AuTopsy does not require the
   separate upstream contributor agreement.

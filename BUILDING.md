@@ -667,8 +667,8 @@ SHA-256 and build details as one JSON document on stdout. Failures report
 child command details on stderr before scratch is removed.
 
 GitHub's `Validate` workflow builds the Windows installer on `windows-2025`
-for pull requests targeting `main`. Development pushes to `codex/**` run
-the repository checks. Manual runs also build the Windows installer by default.
+for pull requests from this repository's `integ` branch targeting `main`.
+Manual runs also build the Windows installer by default.
 Disable **Build the unsigned Windows installer after the checks** to omit that
 installer from a manual run.
 For example, run

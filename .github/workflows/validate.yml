@@ -1,9 +1,8 @@
 name: Validate
 
 on:
-  push:
-    branches: ['codex/**']
   pull_request:
+    branches: [main]
     types: [opened, synchronize, reopened, labeled, edited]
   workflow_dispatch:
     inputs:
@@ -33,7 +32,11 @@ permissions:
 
 jobs:
   validate-repository:
-    if: ${{ !(github.event_name == 'pull_request') || !contains(fromJSON('["dependabot","dependabot[bot]","renovate","renovate[bot]"]'), github.event.pull_request.user.login) }}
+    if: >-
+      github.event_name != 'pull_request' ||
+      (github.base_ref == 'main' && github.head_ref == 'integ' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      !contains(fromJSON('["dependabot","dependabot[bot]","renovate","renovate[bot]"]'), github.event.pull_request.user.login))
     timeout-minutes: 90
     name: validate-repository (${{ matrix.os }})
     strategy:
@@ -109,7 +112,11 @@ jobs:
 
   build-windows-installer:
     name: Windows x64 installer (unsigned)
-    if: (github.event_name == 'workflow_dispatch' && inputs.build_installer) || (github.event_name == 'pull_request' && github.base_ref == 'main')
+    if: >-
+      (github.event_name == 'workflow_dispatch' && inputs.build_installer) ||
+      (github.event_name == 'pull_request' && github.base_ref == 'main' && github.head_ref == 'integ' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      !contains(fromJSON('["dependabot","dependabot[bot]","renovate","renovate[bot]"]'), github.event.pull_request.user.login))
     needs: validate-repository
     # Install the pinned C++ toolchain on the current Windows runner.
     runs-on: windows-2025
@@ -186,7 +193,11 @@ jobs:
 
   build-ubuntu-installer:
     name: Ubuntu 26.04 x64 installer and media checks
-    if: (github.event_name == 'workflow_dispatch' && inputs.build_ubuntu_installer) || (github.event_name == 'pull_request' && github.base_ref == 'main')
+    if: >-
+      (github.event_name == 'workflow_dispatch' && inputs.build_ubuntu_installer) ||
+      (github.event_name == 'pull_request' && github.base_ref == 'main' && github.head_ref == 'integ' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      !contains(fromJSON('["dependabot","dependabot[bot]","renovate","renovate[bot]"]'), github.event.pull_request.user.login))
     runs-on: ubuntu-26.04
     timeout-minutes: 120
     outputs:
@@ -230,6 +241,11 @@ jobs:
 
   test-ubuntu-wayland:
     name: Ubuntu 26.04 Wayland screen recording
+    if: >-
+      github.event_name != 'pull_request' ||
+      (github.base_ref == 'main' && github.head_ref == 'integ' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      !contains(fromJSON('["dependabot","dependabot[bot]","renovate","renovate[bot]"]'), github.event.pull_request.user.login))
     needs: build-ubuntu-installer
     runs-on: ubuntu-26.04
     timeout-minutes: 20
