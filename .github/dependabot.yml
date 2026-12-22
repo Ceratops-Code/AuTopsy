@@ -4,14 +4,20 @@ updates:
   directory: /scripts
   target-branch: integ
   schedule:
-    interval: weekly
+    interval: cron
+    cronjob: "0 6 * * *"
+    timezone: Asia/Jerusalem
 - package-ecosystem: github-actions
   directory: /
   target-branch: integ
   schedule:
-    interval: weekly
+    interval: cron
+    cronjob: "0 6 * * *"
+    timezone: Asia/Jerusalem
 - package-ecosystem: npm
   directory: /scripts
   target-branch: integ
   schedule:
-    interval: weekly
+    interval: cron
+    cronjob: "0 6 * * *"
+    timezone: Asia/Jerusalem
